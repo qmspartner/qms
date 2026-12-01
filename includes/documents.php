@@ -318,7 +318,16 @@ function convert_office_file_to_pdf(string $sourcePath, string $outputDir): arra
     // i en server-kontekst, og sparer en smule opstartstid (mindre, risikofri
     // optimering, 2026-12-01 — den reelle flaskehals er kontoens CPU-andel på delt
     // hosting, ikke selve PHP/LibreOffice-kaldet, se memory).
-    $cmd = escapeshellarg(LIBREOFFICE_BIN)
+    //
+    // "exec " FØRST er vigtigt, ikke kosmetisk: proc_open() kører kommandoen via en
+    // shell (/bin/sh -c "..."), så uden "exec" er den proces, vi får et PID på, selve
+    // shell'en — soffice starter som dens BARN. Ved en timeout dræber proc_terminate()
+    // så kun shell'en, og den egentlige soffice-proces kan blive hængende som en
+    // forældreløs "spøgelsesproces", der stadig holder fast i den delte profil-mappe og
+    // dermed blokerer ALLE efterfølgende konverteringer (fundet 2026-12-01, se memory).
+    // "exec" får bash til at ERSTATTE sig selv med soffice i samme PID, så
+    // proc_terminate() rammer den rigtige proces.
+    $cmd = 'exec ' . escapeshellarg(LIBREOFFICE_BIN)
         . ' --headless --norestore --nologo --nofirststartwizard --nocrashreport'
         . ' -env:UserInstallation=' . escapeshellarg('file://' . $profileDir)
         . ' --convert-to pdf --outdir ' . escapeshellarg(rtrim($outputDir, '/'))
