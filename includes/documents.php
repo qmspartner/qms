@@ -276,11 +276,17 @@ function document_process_uploaded_file(array $file): array {
  * PHP-fejl, så en server uden LibreOffice stadig kan bruges (brugeren må da selv
  * konvertere og uploade en PDF/billedfil).
  *
- * Hvert kald kører i sin egen, midlertidige profil-mappe (-env:UserInstallation), så
- * samtidige konverteringer ikke kan låse hinanden om LibreOffices normale brugerprofil
- * — en kendt risiko ved flere samtidige headless-kørsler på samme konto. Afbrydes med
- * en timeout (30 sek.), så en enkelt fastlåst/uventet langsom konvertering (korrupt
- * fil, usædvanlige skrifttyper, makroer) ikke kan blokere uploadet på ubestemt tid.
+ * Alle kald genbruger den SAMME faste profil-mappe (-env:UserInstallation), fremfor en
+ * ny, tom profil pr. kald — en frisk profil tvinger LibreOffice til at geninitialisere
+ * sig selv fuldstændig forfra (bl.a. opbygge skrifttypecache), hvilket i praksis viste
+ * sig langsomt nok til selv at ramme en 30-sekunders timeout på almindelig delt hosting
+ * (fundet 2026-12-01, se memory) — en genbrugt profil er markant hurtigere efter første
+ * kørsel. Til gengæld må to konverteringer ikke køre SAMTIDIG mod samme profil (det kan
+ * få LibreOffice-processerne til at låse hinanden); det forhindres i stedet med en
+ * fil-lås (flock), der lader et andet samtidigt kald vente i kø fremfor at fejle.
+ * Afbrydes desuden med en timeout (60 sek., med margin til en langsom kold opstart),
+ * så en enkelt fastlåst/uventet langsom konvertering (korrupt fil, usædvanlige
+ * skrifttyper, makroer) ikke kan blokere uploadet på ubestemt tid.
  *
  * Returnerer ['ok' => bool, 'error' => ?string, 'pdf_path' => ?string].
  */
@@ -292,8 +298,19 @@ function convert_office_file_to_pdf(string $sourcePath, string $outputDir): arra
         return ['ok' => false, 'error' => t('upload.error.conversion_failed'), 'pdf_path' => null];
     }
 
-    $profileDir = sys_get_temp_dir() . '/qms_soffice_' . bin2hex(random_bytes(8));
-    if (!mkdir($profileDir, 0700, true)) {
+    $profileDir = sys_get_temp_dir() . '/qms_soffice_profile';
+    if (!is_dir($profileDir) && !mkdir($profileDir, 0700, true) && !is_dir($profileDir)) {
+        return ['ok' => false, 'error' => t('upload.error.conversion_failed'), 'pdf_path' => null];
+    }
+
+    // Egen låsefil ved siden af selve profilen (ikke LibreOffices egen interne
+    // profil-lås) — holder to samtidige konverteringer fra at ramme den delte profil
+    // på samme tid.
+    $lockHandle = fopen(sys_get_temp_dir() . '/qms_soffice.lock', 'c');
+    if ($lockHandle === false || !flock($lockHandle, LOCK_EX)) {
+        if (is_resource($lockHandle)) {
+            fclose($lockHandle);
+        }
         return ['ok' => false, 'error' => t('upload.error.conversion_failed'), 'pdf_path' => null];
     }
 
@@ -305,13 +322,14 @@ function convert_office_file_to_pdf(string $sourcePath, string $outputDir): arra
 
     $process = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
     if (!is_resource($process)) {
-        document_rrmdir($profileDir);
+        flock($lockHandle, LOCK_UN);
+        fclose($lockHandle);
         return ['ok' => false, 'error' => t('upload.error.conversion_failed'), 'pdf_path' => null];
     }
     stream_set_blocking($pipes[1], false);
     stream_set_blocking($pipes[2], false);
 
-    $timeoutSeconds = 30;
+    $timeoutSeconds = 60;
     $startedAt = time();
     $timedOut = false;
 
@@ -335,7 +353,16 @@ function convert_office_file_to_pdf(string $sourcePath, string $outputDir): arra
     fclose($pipes[1]);
     fclose($pipes[2]);
     proc_close($process);
-    document_rrmdir($profileDir);
+
+    if ($timedOut) {
+        // En tvangsdræbt proces kan efterlade LibreOffices egen interne profil-lås,
+        // som ellers ville få NÆSTE konvertering til at tro profilen stadig er i brug
+        // og hænge/fejle unødigt — ryddet proaktivt op her, best-effort.
+        @unlink($profileDir . '/.lock');
+    }
+
+    flock($lockHandle, LOCK_UN);
+    fclose($lockHandle);
 
     if ($timedOut) {
         return ['ok' => false, 'error' => t('upload.error.conversion_timeout'), 'pdf_path' => null];
@@ -350,26 +377,4 @@ function convert_office_file_to_pdf(string $sourcePath, string $outputDir): arra
     }
 
     return ['ok' => true, 'error' => null, 'pdf_path' => $expectedPdfPath];
-}
-
-/**
- * Rydder en midlertidig mappe op rekursivt — bruges til LibreOffice-profilmapperne
- * ovenfor, som LibreOffice selv fylder med cache-/låsefiler under konverteringen.
- */
-function document_rrmdir(string $dir): void {
-    if (!is_dir($dir)) {
-        return;
-    }
-    foreach (scandir($dir) as $item) {
-        if ($item === '.' || $item === '..') {
-            continue;
-        }
-        $path = $dir . '/' . $item;
-        if (is_dir($path)) {
-            document_rrmdir($path);
-        } else {
-            @unlink($path);
-        }
-    }
-    @rmdir($dir);
 }
