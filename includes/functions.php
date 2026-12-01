@@ -1428,7 +1428,16 @@ function render_header(string $title, bool $noindex = false): void {
         <?php endif; ?>
         <title><?= h($title) ?> - <?= h(t('brand.name')) ?></title>
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css">
-        <link rel="stylesheet" href="css/style.css?v=72">
+        <?php
+        // Cache-busting: et hostingens cache-lag (LiteSpeed/CDN foran qmspartner.dk) cacher
+        // css/style.css pr. eksakt URL, uafhængigt af filens egen Last-Modified-dato - et
+        // manuelt, håndskrevet versionstal (?v=72) blev tidligere glemt opdateret ved en
+        // levering, så ændringer i style.css ikke slog igennem for besøgende, selvom filen
+        // på serveren var korrekt rettet. filemtime() gør tallet automatisk og altid korrekt.
+        $cssPath = dirname(__DIR__) . '/css/style.css';
+        $cssVersion = is_file($cssPath) ? filemtime($cssPath) : 1;
+        ?>
+        <link rel="stylesheet" href="css/style.css?v=<?= (int) $cssVersion ?>">
     </head>
     <body>
     <?php if (is_impersonating()): ?>
