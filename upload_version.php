@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/functions.php';
+require_once __DIR__ . '/includes/documents.php';
 
 $user = require_permission('documents', 'create');
 $db = get_db();
@@ -159,6 +160,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $fileReady = false;
         $storedName = null;
         $originalFilename = null;
+        $sourceStoredName = null;
+        $sourceOriginalFilename = null;
 
         if ($isSkeletonCreate) {
             // Ingen fil at behandle — det er hele pointen med en skal.
@@ -174,17 +177,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $fileReady = true;
             }
         } else {
-            $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-            $originalFilename = $file['name'];
-            if (!in_array($ext, ALLOWED_EXTENSIONS, true)) {
-                $error = t('upload.error.bad_type') . ' ' . implode(', ', ALLOWED_EXTENSIONS);
+            // Word-/Excel-filer konverteres automatisk til PDF her (LibreOffice
+            // headless, server-side) — se document_process_uploaded_file() i
+            // includes/documents.php. Kildefilen (Office-filen) gemmes samtidig, så
+            // den kan bruges til at redigere videre på dokumentet senere.
+            $result = document_process_uploaded_file($file);
+            if (!$result['ok']) {
+                $error = $result['error'];
             } else {
-                $storedName = bin2hex(random_bytes(16)) . '.' . $ext;
-                if (!move_uploaded_file($file['tmp_name'], UPLOAD_DIR . $storedName)) {
-                    $error = t('upload.error.save_failed');
-                } else {
-                    $fileReady = true;
-                }
+                $storedName = $result['stored_filename'];
+                $originalFilename = $result['original_filename'];
+                $sourceStoredName = $result['source_stored_filename'];
+                $sourceOriginalFilename = $result['source_original_filename'];
+                $fileReady = true;
             }
         }
 
@@ -211,11 +216,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
 
                     $stmt = $db->prepare('
-                        INSERT INTO document_versions (document_id, version_number, stored_filename, original_filename, uploaded_by, assigned_approver_id, comment, status, revision_type)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        INSERT INTO document_versions (document_id, version_number, stored_filename, original_filename, source_stored_filename, source_original_filename, uploaded_by, assigned_approver_id, comment, status, revision_type)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ');
                     $stmt->execute([
-                        $docId, $finalVersionNumber, $storedName, $originalFilename, $user['id'],
+                        $docId, $finalVersionNumber, $storedName, $originalFilename, $sourceStoredName, $sourceOriginalFilename, $user['id'],
                         $isDraftCreate ? null : $selectedApprover['id'], $comment ?: null,
                         $isDraftCreate ? 'Kladde' : 'Til godkendelse',
                         $finalRevisionType,

@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/functions.php';
+require_once __DIR__ . '/includes/documents.php';
 
 $user = require_permission('documents', 'create');
 $db = get_db();
@@ -67,20 +68,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $newStoredName = null;
         $newOriginalFilename = null;
+        $newSourceStoredName = null;
+        $newSourceOriginalFilename = null;
         $fileReady = true;
 
         if ($attachNewFile) {
-            $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-            if (!in_array($ext, ALLOWED_EXTENSIONS, true)) {
-                $error = t('upload.error.bad_type') . ' ' . implode(', ', ALLOWED_EXTENSIONS);
+            // Samme automatiske Word/Excel → PDF-konvertering som upload_version.php —
+            // se document_process_uploaded_file() i includes/documents.php.
+            $result = document_process_uploaded_file($file);
+            if (!$result['ok']) {
+                $error = $result['error'];
                 $fileReady = false;
             } else {
-                $newStoredName = bin2hex(random_bytes(16)) . '.' . $ext;
-                $newOriginalFilename = $file['name'];
-                if (!move_uploaded_file($file['tmp_name'], UPLOAD_DIR . $newStoredName)) {
-                    $error = t('upload.error.save_failed');
-                    $fileReady = false;
-                }
+                $newStoredName = $result['stored_filename'];
+                $newOriginalFilename = $result['original_filename'];
+                $newSourceStoredName = $result['source_stored_filename'];
+                $newSourceOriginalFilename = $result['source_original_filename'];
             }
         }
 
@@ -89,8 +92,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // fremfor at oprette en ny — der er jo ikke tale om en ny officiel version endnu,
             // kun at den afventende kladde nu er klar og sendes til godkendelse.
             if ($attachNewFile) {
-                $stmt = $db->prepare("UPDATE document_versions SET assigned_approver_id = ?, status = 'Til godkendelse', stored_filename = ?, original_filename = ? WHERE id = ?");
-                $stmt->execute([$selectedApprover['id'], $newStoredName, $newOriginalFilename, $version['id']]);
+                $stmt = $db->prepare("UPDATE document_versions SET assigned_approver_id = ?, status = 'Til godkendelse', stored_filename = ?, original_filename = ?, source_stored_filename = ?, source_original_filename = ? WHERE id = ?");
+                $stmt->execute([$selectedApprover['id'], $newStoredName, $newOriginalFilename, $newSourceStoredName, $newSourceOriginalFilename, $version['id']]);
+
+                // Filen bliver udskiftet på den SAMME kladde-række (Option B-mønstret,
+                // se CLAUDE.md) — ryd derfor den gamle fysiske fil (og en ev. gammel
+                // kildefil) op, så vi ikke efterlader forældreløse filer på disken.
+                if ($version['stored_filename']) {
+                    @unlink(UPLOAD_DIR . $version['stored_filename']);
+                }
+                if (!empty($version['source_stored_filename'])) {
+                    @unlink(UPLOAD_DIR . $version['source_stored_filename']);
+                }
             } else {
                 $stmt = $db->prepare("UPDATE document_versions SET assigned_approver_id = ?, status = 'Til godkendelse' WHERE id = ?");
                 $stmt->execute([$selectedApprover['id'], $version['id']]);

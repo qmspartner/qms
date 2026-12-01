@@ -381,6 +381,9 @@ render_header($doc['title']);
                 <?php if ($v['stored_filename']): ?>
                     <a href="download.php?version_id=<?= (int)$v['id'] ?>"><?= h(t('doc.download')) ?></a>
                 <?php endif; ?>
+                <?php if ($canEdit && !empty($v['source_stored_filename'])): ?>
+                    <a href="download_source.php?version_id=<?= (int)$v['id'] ?>"><?= h(t('doc.download_source')) ?></a>
+                <?php endif; ?>
                 <?php if ($canApprove && $v['status'] === 'Til godkendelse'): ?>
                     <form method="post" action="approve.php" class="inline-form">
     <?= csrf_field() ?>

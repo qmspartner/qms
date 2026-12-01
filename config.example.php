@@ -35,6 +35,12 @@ define('ALLOWED_EXTENSIONS', ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg'
 
 // Maks. filstørrelse i bytes (10 MB).
 define('MAX_FILE_SIZE', 10 * 1024 * 1024);
+
+// Sti til en LibreOffice (headless)-installation på serveren, brugt til automatisk at
+// konvertere uploadede Word-/Excel-dokumenter til PDF (se convert_office_file_to_pdf()
+// i includes/documents.php). Sæt til null/udkommentér for at slå automatisk
+// konvertering fra — brugeren skal da selv gemme filen som PDF og uploade den i stedet.
+define('LIBREOFFICE_BIN', '/sti/til/soffice');
 define('MAIL_FROM', 'noreply@dit-domæne.dk'); define('SITE_URL', 'https://dit-domæne.dk/qms');
 date_default_timezone_set('Europe/Copenhagen');
 

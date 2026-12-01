@@ -203,3 +203,173 @@ function stream_file_download(string $path, string $originalFilename): void {
     readfile($path);
     exit;
 }
+
+/**
+ * "PDF-ved-godkendelse" (besluttet 2026-12-01, efter at hostingudbyderen fik installeret
+ * en headless LibreOffice): behandler en allerede uploadet, midlertidig fil
+ * ($_FILES['...']-arrayet, allerede valideret af kaldestedet for UPLOAD_ERR_OK og
+ * MAX_FILE_SIZE) klar til at blive gemt på en document_versions-række.
+ *
+ * - Er filen allerede i sin endelige form (pdf/jpg/jpeg/png), gemmes den som den er.
+ *   Der er intet separat "kildedokument" i det tilfælde.
+ * - Er filen en Office-fil (doc/docx/xls/xlsx), konverteres den AUTOMATISK til PDF
+ *   (se convert_office_file_to_pdf() nedenfor). Selve Office-filen gemmes SAMTIDIG som
+ *   "kildefil" (source_stored_filename/source_original_filename) — besluttet at bevare
+ *   den permanent, fremfor at kassere den, så dokumentet senere kan redigeres videre på
+ *   kildefilen. Det er en bevidst, accepteret trade-off at dette dobler og fortsat
+ *   vokser lagerforbruget (samme årsag som før: approve.php sletter aldrig arkiverede
+ *   versioner).
+ *
+ * Returnerer et array med nøglerne 'ok', 'error', 'stored_filename', 'original_filename',
+ * 'source_stored_filename', 'source_original_filename'. Ved fejl ('ok' => false) er alle
+ * midlertidigt gemte filer allerede ryddet op af denne funktion — kaldestedet skal blot
+ * vise $result['error'] til brugeren.
+ */
+function document_process_uploaded_file(array $file): array {
+    $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+    $originalFilename = $file['name'];
+
+    if (!in_array($ext, ALLOWED_EXTENSIONS, true)) {
+        return ['ok' => false, 'error' => t('upload.error.bad_type') . ' ' . implode(', ', ALLOWED_EXTENSIONS)];
+    }
+
+    $storedName = bin2hex(random_bytes(16)) . '.' . $ext;
+    if (!move_uploaded_file($file['tmp_name'], UPLOAD_DIR . $storedName)) {
+        return ['ok' => false, 'error' => t('upload.error.save_failed')];
+    }
+
+    $requiresConversion = in_array($ext, ['doc', 'docx', 'xls', 'xlsx'], true);
+    if (!$requiresConversion) {
+        return [
+            'ok' => true, 'error' => null,
+            'stored_filename' => $storedName, 'original_filename' => $originalFilename,
+            'source_stored_filename' => null, 'source_original_filename' => null,
+        ];
+    }
+
+    $conversion = convert_office_file_to_pdf(UPLOAD_DIR . $storedName, UPLOAD_DIR);
+    if (!$conversion['ok']) {
+        @unlink(UPLOAD_DIR . $storedName);
+        return ['ok' => false, 'error' => $conversion['error']];
+    }
+
+    $pdfStoredName = bin2hex(random_bytes(16)) . '.pdf';
+    if (!rename($conversion['pdf_path'], UPLOAD_DIR . $pdfStoredName)) {
+        @unlink(UPLOAD_DIR . $storedName);
+        @unlink($conversion['pdf_path']);
+        return ['ok' => false, 'error' => t('upload.error.conversion_failed')];
+    }
+
+    return [
+        'ok' => true, 'error' => null,
+        'stored_filename' => $pdfStoredName,
+        'original_filename' => pathinfo($originalFilename, PATHINFO_FILENAME) . '.pdf',
+        'source_stored_filename' => $storedName,
+        'source_original_filename' => $originalFilename,
+    ];
+}
+
+/**
+ * Kalder en server-side LibreOffice (headless) for at konvertere en Office-fil til PDF
+ * — kræver LIBREOFFICE_BIN sat i config.php (sti til soffice-programmet). Er den ikke
+ * sat (eller tom), fejler funktionen med en klar besked i stedet for en kryptisk
+ * PHP-fejl, så en server uden LibreOffice stadig kan bruges (brugeren må da selv
+ * konvertere og uploade en PDF/billedfil).
+ *
+ * Hvert kald kører i sin egen, midlertidige profil-mappe (-env:UserInstallation), så
+ * samtidige konverteringer ikke kan låse hinanden om LibreOffices normale brugerprofil
+ * — en kendt risiko ved flere samtidige headless-kørsler på samme konto. Afbrydes med
+ * en timeout (30 sek.), så en enkelt fastlåst/uventet langsom konvertering (korrupt
+ * fil, usædvanlige skrifttyper, makroer) ikke kan blokere uploadet på ubestemt tid.
+ *
+ * Returnerer ['ok' => bool, 'error' => ?string, 'pdf_path' => ?string].
+ */
+function convert_office_file_to_pdf(string $sourcePath, string $outputDir): array {
+    if (!defined('LIBREOFFICE_BIN') || !LIBREOFFICE_BIN) {
+        return ['ok' => false, 'error' => t('upload.error.conversion_unavailable'), 'pdf_path' => null];
+    }
+    if (!is_file($sourcePath)) {
+        return ['ok' => false, 'error' => t('upload.error.conversion_failed'), 'pdf_path' => null];
+    }
+
+    $profileDir = sys_get_temp_dir() . '/qms_soffice_' . bin2hex(random_bytes(8));
+    if (!mkdir($profileDir, 0700, true)) {
+        return ['ok' => false, 'error' => t('upload.error.conversion_failed'), 'pdf_path' => null];
+    }
+
+    $cmd = escapeshellarg(LIBREOFFICE_BIN)
+        . ' --headless --norestore -env:UserInstallation=' . escapeshellarg('file://' . $profileDir)
+        . ' --convert-to pdf --outdir ' . escapeshellarg(rtrim($outputDir, '/'))
+        . ' ' . escapeshellarg($sourcePath)
+        . ' 2>&1';
+
+    $process = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    if (!is_resource($process)) {
+        document_rrmdir($profileDir);
+        return ['ok' => false, 'error' => t('upload.error.conversion_failed'), 'pdf_path' => null];
+    }
+    stream_set_blocking($pipes[1], false);
+    stream_set_blocking($pipes[2], false);
+
+    $timeoutSeconds = 30;
+    $startedAt = time();
+    $timedOut = false;
+
+    $status = proc_get_status($process);
+    while ($status['running']) {
+        // Dræn pipes løbende, så en LibreOffice-proces, der skriver meget til
+        // stdout/stderr, ikke kan blokere sig selv fast, fordi vi aldrig læser det ud
+        // (output'et bruges ikke til andet end at undgå denne lås).
+        stream_get_contents($pipes[1]);
+        stream_get_contents($pipes[2]);
+
+        if ((time() - $startedAt) >= $timeoutSeconds) {
+            proc_terminate($process, 9);
+            $timedOut = true;
+            break;
+        }
+        usleep(200000);
+        $status = proc_get_status($process);
+    }
+
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    document_rrmdir($profileDir);
+
+    if ($timedOut) {
+        return ['ok' => false, 'error' => t('upload.error.conversion_timeout'), 'pdf_path' => null];
+    }
+
+    // LibreOffice navngiver selv output-filen efter kildefilens eget basename (uden
+    // filtypen), lagt i $outputDir — samme mappe som $storedName (det tilfældige
+    // hex-navn) allerede ligger i, så dette er forudsigeligt.
+    $expectedPdfPath = rtrim($outputDir, '/') . '/' . pathinfo($sourcePath, PATHINFO_FILENAME) . '.pdf';
+    if (!is_file($expectedPdfPath)) {
+        return ['ok' => false, 'error' => t('upload.error.conversion_failed'), 'pdf_path' => null];
+    }
+
+    return ['ok' => true, 'error' => null, 'pdf_path' => $expectedPdfPath];
+}
+
+/**
+ * Rydder en midlertidig mappe op rekursivt — bruges til LibreOffice-profilmapperne
+ * ovenfor, som LibreOffice selv fylder med cache-/låsefiler under konverteringen.
+ */
+function document_rrmdir(string $dir): void {
+    if (!is_dir($dir)) {
+        return;
+    }
+    foreach (scandir($dir) as $item) {
+        if ($item === '.' || $item === '..') {
+            continue;
+        }
+        $path = $dir . '/' . $item;
+        if (is_dir($path)) {
+            document_rrmdir($path);
+        } else {
+            @unlink($path);
+        }
+    }
+    @rmdir($dir);
+}

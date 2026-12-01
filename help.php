@@ -220,6 +220,7 @@ render_header(t('help.title'));
             <p style="margin:0 0 8px;"><?= h(t('help.documents.search')) ?></p>
             <p style="margin:0 0 8px;"><?= h(t('help.documents.export')) ?></p>
             <p style="margin:0 0 8px;"><?= h(t('help.documents.step1')) ?></p>
+            <p style="margin:0 0 8px;"><?= h(t('help.documents.pdf_conversion')) ?></p>
             <p style="margin:0 0 8px;"><?= h(t('help.documents.draft')) ?></p>
             <p style="margin:0 0 8px;"><?= h(t('help.documents.skeleton')) ?></p>
             <p style="margin:0 0 8px;"><?= h(t('help.documents.versioning')) ?></p>

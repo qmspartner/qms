@@ -246,6 +246,8 @@ CREATE TABLE `document_versions` (
   `version_number` varchar(10) NOT NULL,
   `stored_filename` varchar(255) DEFAULT NULL,
   `original_filename` varchar(255) DEFAULT NULL,
+  `source_stored_filename` varchar(255) DEFAULT NULL,
+  `source_original_filename` varchar(255) DEFAULT NULL,
   `uploaded_by` int NOT NULL,
   `assigned_approver_id` int DEFAULT NULL,
   `uploaded_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,

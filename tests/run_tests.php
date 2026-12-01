@@ -784,6 +784,23 @@ $db->rowsToReturn = [['manager_user_id' => 2, 'antal' => 4], ['manager_user_id' 
 $db->statements = [];
 assert_equal([2 => 4, 3 => 9], organization_employee_counts($db, 1), 'organization_employee_counts() returnerer [leder-id => antal]');
 
+// --- convert_office_file_to_pdf() / document_process_uploaded_file() (PDF-ved-godkendelse) --
+
+// Test-runneren definerer bevidst ikke LIBREOFFICE_BIN (ligesom den ikke loader resten
+// af config.php) — dette dækker derfor præcis den fejlsti, en server UDEN LibreOffice
+// rammer, og at den fejler pænt (en klar fejlbesked) i stedet for en PHP-fatal-fejl.
+$conversion = convert_office_file_to_pdf('/tmp/dette-behoever-ikke-findes.docx', '/tmp');
+assert_true($conversion['ok'] === false, 'convert_office_file_to_pdf() fejler uden LIBREOFFICE_BIN sat');
+assert_equal(t('upload.error.conversion_unavailable'), $conversion['error'], 'convert_office_file_to_pdf() giver den rigtige fejlbesked uden LIBREOFFICE_BIN');
+assert_true($conversion['pdf_path'] === null, 'convert_office_file_to_pdf() returnerer ingen pdf_path ved fejl');
+
+$missingSourceConversion = convert_office_file_to_pdf('/tmp/findes-slet-ikke-' . bin2hex(random_bytes(4)) . '.docx', '/tmp');
+if (!defined('LIBREOFFICE_BIN')) {
+    // Uden LIBREOFFICE_BIN stoppes der allerede ved den check, før filen overhovedet
+    // tjekkes — samme fejlbesked som ovenfor, ikke "konvertering mislykkedes".
+    assert_equal(t('upload.error.conversion_unavailable'), $missingSourceConversion['error'], 'convert_office_file_to_pdf() tjekker LIBREOFFICE_BIN før kildefilen');
+}
+
 // --- Resultat ------------------------------------------------------------------
 
 echo "\n{$passed} bestået, {$failed} fejlet.\n";
