@@ -314,8 +314,13 @@ function convert_office_file_to_pdf(string $sourcePath, string $outputDir): arra
         return ['ok' => false, 'error' => t('upload.error.conversion_failed'), 'pdf_path' => null];
     }
 
+    // --nologo/--nofirststartwizard/--nocrashreport slår ting fra, der er irrelevante
+    // i en server-kontekst, og sparer en smule opstartstid (mindre, risikofri
+    // optimering, 2026-12-01 — den reelle flaskehals er kontoens CPU-andel på delt
+    // hosting, ikke selve PHP/LibreOffice-kaldet, se memory).
     $cmd = escapeshellarg(LIBREOFFICE_BIN)
-        . ' --headless --norestore -env:UserInstallation=' . escapeshellarg('file://' . $profileDir)
+        . ' --headless --norestore --nologo --nofirststartwizard --nocrashreport'
+        . ' -env:UserInstallation=' . escapeshellarg('file://' . $profileDir)
         . ' --convert-to pdf --outdir ' . escapeshellarg(rtrim($outputDir, '/'))
         . ' ' . escapeshellarg($sourcePath)
         . ' 2>&1';

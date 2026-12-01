@@ -280,7 +280,7 @@ $categories = list_active_values('document_category');
     <?php if (!$approvers): ?>
         <p class="alert alert-danger"><?= h(t('upload.no_approvers')) ?></p>
     <?php else: ?>
-        <form method="post" enctype="multipart/form-data" data-preserve="uploadversion">
+        <form method="post" enctype="multipart/form-data" data-preserve="uploadversion" data-convert-notice>
     <?= csrf_field() ?>
             <input type="hidden" name="document_id" value="<?= (int) $documentId ?>">
 

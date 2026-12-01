@@ -1428,7 +1428,7 @@ function render_header(string $title, bool $noindex = false): void {
         <?php endif; ?>
         <title><?= h($title) ?> - <?= h(t('brand.name')) ?></title>
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css">
-        <link rel="stylesheet" href="css/style.css?v=70">
+        <link rel="stylesheet" href="css/style.css?v=71">
     </head>
     <body>
     <?php if (is_impersonating()): ?>
@@ -1545,12 +1545,41 @@ function render_footer(): void {
     </main>
     </div>
     </div>
+    <div id="upload-overlay" class="upload-overlay" hidden
+         data-text-converting="<?= h(t('upload.overlay.converting')) ?>"
+         data-text-saving="<?= h(t('upload.overlay.saving')) ?>">
+        <div class="upload-overlay-card">
+            <span class="upload-overlay-spinner" aria-hidden="true"></span>
+            <p data-upload-overlay-text><?= h(t('upload.overlay.saving')) ?></p>
+        </div>
+    </div>
     <script>
     document.addEventListener('click', function (e) {
         document.querySelectorAll('.nav-dropdown[open], .help-tip[open]').forEach(function (el) {
             if (!el.contains(e.target)) {
                 el.removeAttribute('open');
             }
+        });
+    });
+
+    // Viser en forklarende besked, mens siden venter på en server-side LibreOffice-
+    // konvertering (kan tage et øjeblik, se includes/documents.php) — i stedet for
+    // kun browserens egen, uforklarede indlæsnings-ikon. Opt-in pr. formular via
+    // attributten data-convert-notice, samme mønster som data-preserve ovenfor.
+    document.querySelectorAll('form[data-convert-notice]').forEach(function (form) {
+        form.addEventListener('submit', function () {
+            var fileInput = form.querySelector('input[type="file"]');
+            var overlay = document.getElementById('upload-overlay');
+            if (!fileInput || !fileInput.value || !overlay) return;
+            var ext = fileInput.value.split('.').pop().toLowerCase();
+            var officeExts = ['doc', 'docx', 'xls', 'xlsx'];
+            var textEl = overlay.querySelector('[data-upload-overlay-text]');
+            if (textEl) {
+                textEl.textContent = officeExts.indexOf(ext) !== -1
+                    ? overlay.dataset.textConverting
+                    : overlay.dataset.textSaving;
+            }
+            overlay.hidden = false;
         });
     });
 

@@ -237,6 +237,8 @@ return [
     'doc.awaiting_approval' => 'Afventer godkendelse hos',
     'doc.download' => 'Download',
     'doc.download_source' => 'Download kildefil',
+    'upload.overlay.converting' => 'Konverterer dokumentet til PDF — dette kan tage et øjeblik...',
+    'upload.overlay.saving' => 'Gemmer dokumentet...',
     'doc.approve' => 'Godkend',
     'doc.reject' => 'Afvis',
     'doc.reject_prompt' => 'Angiv en begrundelse for afvisningen:',

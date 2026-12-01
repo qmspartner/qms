@@ -237,6 +237,8 @@ return [
     'doc.awaiting_approval' => 'Awaiting approval from',
     'doc.download' => 'Download',
     'doc.download_source' => 'Download source file',
+    'upload.overlay.converting' => 'Converting the document to PDF — this may take a moment...',
+    'upload.overlay.saving' => 'Saving the document...',
     'doc.approve' => 'Approve',
     'doc.reject' => 'Reject',
     'doc.reject_prompt' => 'Enter a reason for the rejection:',

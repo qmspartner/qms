@@ -142,7 +142,7 @@ render_header($isSkeleton ? t('sendforapproval.title_attach', ['title' => $doc['
     <?php if (!$approvers): ?>
         <p class="alert alert-danger"><?= h(t('upload.no_approvers')) ?></p>
     <?php else: ?>
-        <form method="post" enctype="multipart/form-data">
+        <form method="post" enctype="multipart/form-data" data-convert-notice>
     <?= csrf_field() ?>
             <input type="hidden" name="id" value="<?= (int) $id ?>">
 

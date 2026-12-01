@@ -928,3 +928,23 @@ button:hover { opacity: 0.9; }
 .orgchart-title { font-size: 12.5px; color: var(--text-muted); }
 .orgchart-role { font-size: 11.5px; font-weight: 600; }
 .orgchart-count-badge { display: inline-block; margin-top: 6px; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 2px 9px; }
+
+/* Overlay vist mens en upload venter på server-side LibreOffice-konvertering
+   (se render_footer()/includes/documents.php) — forklarer ventetiden i stedet
+   for kun browserens eget, uforklarede indlæsnings-ikon. */
+.upload-overlay {
+    position: fixed; inset: 0; background: rgba(44,44,42,0.55);
+    display: flex; align-items: center; justify-content: center; z-index: 1000;
+}
+.upload-overlay-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 28px 32px; max-width: 320px; text-align: center;
+    box-shadow: 0 8px 28px rgba(20,20,19,0.22);
+}
+.upload-overlay-spinner {
+    display: inline-block; width: 28px; height: 28px; margin-bottom: 14px;
+    border: 3px solid var(--border); border-top-color: var(--accent);
+    border-radius: 50%; animation: upload-overlay-spin 0.8s linear infinite;
+}
+.upload-overlay-card p { margin: 0; color: var(--text); font-size: 14px; line-height: 1.5; }
+@keyframes upload-overlay-spin { to { transform: rotate(360deg); } }
