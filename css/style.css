@@ -677,6 +677,16 @@ button:hover { opacity: 0.9; }
 .bulkimport-table { min-width: 1100px; }
 .bulkimport-table td { vertical-align: middle; }
 .bulkimport-table td input, .bulkimport-table td select { margin-top: 0; }
+/* .doc-table th er globalt sticky (position: sticky; top: var(--content-topbar-h)).
+   .bulkimport-table-wrap's overflow-x: auto gør den (pr. CSS-specifikationen) også
+   til en overflow-y: auto-container, og min-width: 1100px herover tvinger reel
+   vandret overflow - sammen bliver wrap-div'en sticky-headerens "containing
+   block" i stedet for hele siden, hvilket på visse browsere klipper/overlapper
+   første datarække under selve header-rækken (de øvrige rækker skubber ikke
+   headeren væk, den er jo sticky). Denne tabel er kort og interaktiv - en
+   sticky header er ikke nødvendig her, så vi slår den fra for netop denne
+   tabel i stedet for at ændre den globale .doc-table-regel. */
+.bulkimport-table th { position: static; top: auto; }
 
 .welcome-header {
     padding-bottom: 1.25rem; margin-bottom: 1.5rem; border-bottom: 1px solid var(--border);
