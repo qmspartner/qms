@@ -1583,6 +1583,19 @@ function render_footer(): void {
         });
     });
 
+    // Sikkerhedsnet mod at overlayet ovenfor "sidder fast" synligt: hvis browseren
+    // (typisk Chrome) gengiver en side fra sin bfcache - fx ved at bruge Tilbage-knappen
+    // lige efter et upload - genindlæses siden ikke fra bunden, og overlayet kan derfor
+    // stå tilbage i den synlige tilstand, det havde, da brugeren navigerede væk. Skjul
+    // det derfor eksplicit, hver gang en side vises (almindelig indlæsning ELLER en
+    // bfcache-gendannelse, som 'pageshow' dækker begge dele af).
+    window.addEventListener('pageshow', function () {
+        var overlay = document.getElementById('upload-overlay');
+        if (overlay) {
+            overlay.hidden = true;
+        }
+    });
+
     // Bevar indtastede felter i opret-formularer, hvis siden vises igen pga. en valideringsfejl.
     // Opt-in pr. formular via attributten data-preserve="unikt-navn" — ingen effekt på andre formularer.
     document.querySelectorAll('form[data-preserve]').forEach(function (form) {
