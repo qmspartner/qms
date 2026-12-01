@@ -34,6 +34,33 @@ $stmt = $db->prepare("SELECT id, name FROM users WHERE organization_id = ? AND r
 $stmt->execute([$user['organization_id']]);
 $approvers = $stmt->fetchAll();
 
+// Versionsnummeret er normalt automatisk: det sættes først til et rigtigt tal, når versionen
+// rent faktisk bliver godkendt (se approve.php). Indtil da gemmes en pladsholder ('0.0').
+// Undtagelser hvor brugeren selv skal angive et tal med det samme:
+// 1) Importerede dokumenter (deres historiske nummer kan ikke udregnes af systemet).
+// 2) "Ny version" af et dokument hvis seneste godkendte versionsnummer ikke følger
+//    "tal.tal"-formatet (fx en uregelmæssig værdi fra en tidligere import) — vi kan ikke
+//    udregne "mindre/større ændring" ud fra noget vi ikke kan tolke.
+// Beregnes HER, uden for POST-blokken - formularen (nedenfor) bruger disse variable på BÅDE
+// GET og POST, og de skal altså være sat allerede ved første sidevisning. Var tidligere kun
+// beregnet inde i POST-blokken, hvilket betød at mindre/større-valget slet ikke blev vist ved
+// første besøg - brugeren kunne uploade en fil og sende, og først DA (for sent) dukkede feltet
+// op sammen med en fejlbesked om at det var påkrævet. Fundet 2026-12-02.
+$priorVersionNumber = null;
+if ($existingDoc && $existingDoc['current_version_id']) {
+    $stmt = $db->prepare('SELECT version_number FROM document_versions WHERE id = ?');
+    $stmt->execute([$existingDoc['current_version_id']]);
+    $priorVersionNumber = $stmt->fetchColumn();
+    if ($priorVersionNumber === false) {
+        $priorVersionNumber = null;
+    }
+}
+$priorVersionParses = $priorVersionNumber !== null && preg_match('/^(\d+)\.(\d+)$/', $priorVersionNumber, $priorVersionParts);
+$offerRevisionChoice = $existingDoc && $priorVersionNumber !== null && $priorVersionParses;
+$needsManualVersionFallback = $existingDoc && $priorVersionNumber !== null && !$priorVersionParses;
+$minorPreview = $offerRevisionChoice ? ($priorVersionParts[1] . '.' . ((int) $priorVersionParts[2] + 1)) : null;
+$majorPreview = $offerRevisionChoice ? (((int) $priorVersionParts[1] + 1) . '.0') : null;
+
 $error = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -90,28 +117,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // fil nu. "own" er default for bagudkompatibilitet (fx når JS er slået fra).
     $useTemplateCopy = !$existingDoc && $currentTemplateDoc && (($_POST['file_source'] ?? 'own') === 'template');
 
-    // Versionsnummeret er normalt automatisk: det sættes først til et rigtigt tal, når versionen
-    // rent faktisk bliver godkendt (se approve.php). Indtil da gemmes en pladsholder ('0.0').
-    // Undtagelser hvor brugeren selv skal angive et tal med det samme:
-    // 1) Importerede dokumenter (deres historiske nummer kan ikke udregnes af systemet).
-    // 2) "Ny version" af et dokument hvis seneste godkendte versionsnummer ikke følger
-    //    "tal.tal"-formatet (fx en uregelmæssig værdi fra en tidligere import) — vi kan ikke
-    //    udregne "mindre/større ændring" ud fra noget vi ikke kan tolke.
-    $priorVersionNumber = null;
-    if ($existingDoc && $existingDoc['current_version_id']) {
-        $stmt = $db->prepare('SELECT version_number FROM document_versions WHERE id = ?');
-        $stmt->execute([$existingDoc['current_version_id']]);
-        $priorVersionNumber = $stmt->fetchColumn();
-        if ($priorVersionNumber === false) {
-            $priorVersionNumber = null;
-        }
-    }
-    $priorVersionParses = $priorVersionNumber !== null && preg_match('/^(\d+)\.(\d+)$/', $priorVersionNumber, $priorVersionParts);
-    $offerRevisionChoice = $existingDoc && $priorVersionNumber !== null && $priorVersionParses;
-    $needsManualVersionFallback = $existingDoc && $priorVersionNumber !== null && !$priorVersionParses;
-    $minorPreview = $offerRevisionChoice ? ($priorVersionParts[1] . '.' . ((int) $priorVersionParts[2] + 1)) : null;
-    $majorPreview = $offerRevisionChoice ? (((int) $priorVersionParts[1] + 1) . '.0') : null;
-
+    // $priorVersionNumber/$offerRevisionChoice/$needsManualVersionFallback/$minorPreview/
+    // $majorPreview er nu beregnet uden for denne POST-blok (se ovenfor) - genbruges blot her.
     $versionNumberRequired = (!$existingDoc && $isImported) || $needsManualVersionFallback;
 
     $revisionType = $_POST['revision_type'] ?? null;
