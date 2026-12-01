@@ -936,6 +936,13 @@ button:hover { opacity: 0.9; }
     position: fixed; inset: 0; background: rgba(44,44,42,0.55);
     display: flex; align-items: center; justify-content: center; z-index: 1000;
 }
+/* En regel der selv sætter "display" på samme element vinder altid over browserens
+   egen regel for hidden-attributten (uanset specificitet) - uden denne linje ville
+   overlayet derfor være SYNLIGT PÅ ALLE SIDER HELE TIDEN, uanset hidden-attributten
+   eller JavaScript'ens overlay.hidden = true/false ovenfor. Fundet og rettet 2026-12-01. */
+.upload-overlay[hidden] {
+    display: none;
+}
 .upload-overlay-card {
     background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
     padding: 28px 32px; max-width: 320px; text-align: center;
