@@ -314,6 +314,32 @@ function convert_office_file_to_pdf(string $sourcePath, string $outputDir): arra
         return ['ok' => false, 'error' => t('upload.error.conversion_failed'), 'pdf_path' => null];
     }
 
+    // Selvhelbredende oprydning: hvis en TIDLIGERE konvertering blev dræbt udefra (fx af
+    // webhotellets egen request-timeout) FØR den selv nåede at rydde op, kan
+    // LibreOffice-processen (soffice.bin) være blevet efterladt som en levende
+    // spøgelsesproces, der stadig holder fast i LibreOffices EGEN interne profil-lås
+    // (en ".lock"-fil INDE i profilmappen — adskilt fra vores egen flock-fil ovenfor).
+    // Testet direkte 2026-12-01 (se memory): PHP's egen max_execution_time rammer
+    // IKKE en ventende/blokerende løkke som den nedenfor (kun ren CPU-beregning), så en
+    // ekstern afbrydelse af webhotellet springer vores eget "shutdown"-sikkerhedsnet
+    // over — vores egen flock bliver altid frigivet korrekt af selve operativsystemet
+    // ved en sådan afbrydelse, men den efterladte soffice-proces gør det IKKE
+    // automatisk. Da vi netop har taget vores egen flock herover, kan der ikke være en
+    // ANDEN, stadig levende/velopdragen konvertering i gang samtidig — finder vi
+    // alligevel en soffice-proces, der bruger denne profil, MÅ den derfor være en
+    // spøgelsesproces fra en død forælder. Ryd den proaktivt væk her, i stedet for at
+    // være afhængig af manuel oprydning via SSH hver gang.
+    if (is_file($profileDir . '/.lock')) {
+        exec('pgrep -f ' . escapeshellarg($profileDir) . ' 2>/dev/null', $strayPids);
+        foreach ($strayPids as $strayPid) {
+            $strayPid = (int) $strayPid;
+            if ($strayPid > 0) {
+                @exec('kill -9 ' . $strayPid . ' 2>/dev/null');
+            }
+        }
+        @unlink($profileDir . '/.lock');
+    }
+
     // --nologo/--nofirststartwizard/--nocrashreport slår ting fra, der er irrelevante
     // i en server-kontekst, og sparer en smule opstartstid (mindre, risikofri
     // optimering, 2026-12-01 — den reelle flaskehals er kontoens CPU-andel på delt
@@ -343,7 +369,34 @@ function convert_office_file_to_pdf(string $sourcePath, string $outputDir): arra
     stream_set_blocking($pipes[1], false);
     stream_set_blocking($pipes[2], false);
 
-    $timeoutSeconds = 60;
+    // Ekstra, billigt sikkerhedsnet (dækker IKKE hovedscenariet - se den selvhelbredende
+    // oprydning herover, som er den egentlige løsning): hvis PHP's EGEN interne
+    // max_execution_time skulle nå at afbryde scriptet, mens det rent faktisk udfører
+    // PHP-kode (ikke mens det venter blokerende, som vores egen løkke nedenfor gør -
+    // testet direkte 2026-12-01, se memory: en blokerende ventetid bliver IKKE afbrudt
+    // af max_execution_time, kun ren CPU-beregning er), kører PHP stadig registrerede
+    // "shutdown"-funktioner ved den slags intern timeout. Fanger derfor den smalle
+    // resterende sprække, uden at koste noget i det normale tilfælde.
+    $pid = proc_get_status($process)['pid'] ?? null;
+    register_shutdown_function(static function () use ($pid, $lockHandle, $profileDir) {
+        if ($pid) {
+            @exec('kill -9 ' . (int) $pid . ' 2>/dev/null');
+            @unlink($profileDir . '/.lock');
+        }
+        if (is_resource($lockHandle)) {
+            @flock($lockHandle, LOCK_UN);
+            @fclose($lockHandle);
+        }
+    });
+
+    // 40 sek. — fundet 2026-12-01: webhotellets PHP-timeout (max_execution_time) var
+    // sat til kun 30 sek., markant under den tidligere værdi her (60 sek.), så PHP selv
+    // afbrød hele siden med vold, LÆNGE før denne løkke nogensinde nåede at opdage
+    // timeout'et og rydde pænt op — præcis den situation, sikkerhedsnettet ovenfor nu
+    // også dækker. Webhotellets grænse er siden hævet til 60 sek., men holdes bevidst
+    // med god margin her (ikke sat til de fulde 60), da resten af samme PHP-forespørgsel
+    // (modtage/gemme filen m.v.) også bruger af det samme tidsbudget.
+    $timeoutSeconds = 40;
     $startedAt = time();
     $timedOut = false;
 
