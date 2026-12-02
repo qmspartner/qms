@@ -26,10 +26,13 @@ migration leveres (se CLAUDE.md) — fil-links er ikke altid praktiske.
 ## Hvorfor ikke en automatisk migrations-runner?
 
 Der er ingen direkte server-/databaseadgang fra en Claude-session (se
-CLAUDE.md), og webhotellet er almindelig delt cPanel-hosting uden garanteret
-CLI/cron-adgang. En runner, der selv afgør og udfører pending migrationer,
-ville kræve en ny, autentificeret admin-side eller et cron-job — det er en
-separat, større beslutning, ikke en del af denne oprydning. Denne mappe plus
-`schema_migrations`-tabellen giver i stedet en klar, synlig historik med det
-workflow, der allerede fungerer i dag (phpMyAdmin), og er let at bygge en
-rigtig runner oven på senere, hvis det bliver relevant.
+CLAUDE.md). Webhotellet har rent faktisk cron-/CLI-adgang (bekræftet direkte
+via SSH 2026-12-02, se `cron_process_conversions.php` og CLAUDE.md — det var
+tidligere antaget det modsatte her, men det var forkert), men en
+migrations-runner er stadig en separat, større beslutning, ikke en del af
+denne oprydning: den ville kræve sit eget, omhyggeligt design (hvornår køres
+den, hvad sker der ved en fejlende migration midtvejs, osv.), ikke bare
+"fordi cron nu er muligt". Denne mappe plus `schema_migrations`-tabellen
+giver i stedet en klar, synlig historik med det workflow, der allerede
+fungerer i dag (phpMyAdmin), og er let at bygge en rigtig runner oven på
+senere, hvis det bliver relevant.

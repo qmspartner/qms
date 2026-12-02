@@ -211,19 +211,19 @@ function stream_file_download(string $path, string $originalFilename): void {
  * MAX_FILE_SIZE) klar til at blive gemt på en document_versions-række.
  *
  * - Er filen allerede i sin endelige form (pdf/jpg/jpeg/png), gemmes den som den er.
- *   Der er intet separat "kildedokument" i det tilfælde.
- * - Er filen en Office-fil (doc/docx/xls/xlsx), konverteres den AUTOMATISK til PDF
- *   (se convert_office_file_to_pdf() nedenfor). Selve Office-filen gemmes SAMTIDIG som
- *   "kildefil" (source_stored_filename/source_original_filename) — besluttet at bevare
- *   den permanent, fremfor at kassere den, så dokumentet senere kan redigeres videre på
- *   kildefilen. Det er en bevidst, accepteret trade-off at dette dobler og fortsat
- *   vokser lagerforbruget (samme årsag som før: approve.php sletter aldrig arkiverede
- *   versioner).
+ *   Der er intet separat "kildedokument" i det tilfælde, og 'needs_conversion' er false.
+ * - Er filen en Office-fil (doc/docx/xls/xlsx), gemmes den KUN som "kildefil"
+ *   (source_stored_filename/source_original_filename) her — selve PDF-omdannelsen sker
+ *   IKKE i denne funktion længere (se "Asynkron PDF-konvertering", 2026-12-02, ved
+ *   convert_office_file_to_pdf() nedenfor). 'needs_conversion' er true, og
+ *   'stored_filename'/'original_filename' er bevidst null — kaldestedet (efter at have
+ *   indsat/opdateret document_versions-rækken) skal selv kalde
+ *   document_queue_conversion() for at lægge en ventende omdannelse i køen.
  *
- * Returnerer et array med nøglerne 'ok', 'error', 'stored_filename', 'original_filename',
- * 'source_stored_filename', 'source_original_filename'. Ved fejl ('ok' => false) er alle
- * midlertidigt gemte filer allerede ryddet op af denne funktion — kaldestedet skal blot
- * vise $result['error'] til brugeren.
+ * Returnerer et array med nøglerne 'ok', 'error', 'needs_conversion', 'stored_filename',
+ * 'original_filename', 'source_stored_filename', 'source_original_filename'. Ved fejl
+ * ('ok' => false) er alle midlertidigt gemte filer allerede ryddet op af denne funktion —
+ * kaldestedet skal blot vise $result['error'] til brugeren.
  */
 function document_process_uploaded_file(array $file): array {
     $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
@@ -241,32 +241,41 @@ function document_process_uploaded_file(array $file): array {
     $requiresConversion = in_array($ext, ['doc', 'docx', 'xls', 'xlsx'], true);
     if (!$requiresConversion) {
         return [
-            'ok' => true, 'error' => null,
+            'ok' => true, 'error' => null, 'needs_conversion' => false,
             'stored_filename' => $storedName, 'original_filename' => $originalFilename,
             'source_stored_filename' => null, 'source_original_filename' => null,
         ];
     }
 
-    $conversion = convert_office_file_to_pdf(UPLOAD_DIR . $storedName, UPLOAD_DIR);
-    if (!$conversion['ok']) {
-        @unlink(UPLOAD_DIR . $storedName);
-        return ['ok' => false, 'error' => $conversion['error']];
-    }
-
-    $pdfStoredName = bin2hex(random_bytes(16)) . '.pdf';
-    if (!rename($conversion['pdf_path'], UPLOAD_DIR . $pdfStoredName)) {
-        @unlink(UPLOAD_DIR . $storedName);
-        @unlink($conversion['pdf_path']);
-        return ['ok' => false, 'error' => t('upload.error.conversion_failed')];
-    }
-
     return [
-        'ok' => true, 'error' => null,
-        'stored_filename' => $pdfStoredName,
-        'original_filename' => pathinfo($originalFilename, PATHINFO_FILENAME) . '.pdf',
-        'source_stored_filename' => $storedName,
-        'source_original_filename' => $originalFilename,
+        'ok' => true, 'error' => null, 'needs_conversion' => true,
+        'stored_filename' => null, 'original_filename' => null,
+        'source_stored_filename' => $storedName, 'source_original_filename' => $originalFilename,
     ];
+}
+
+/**
+ * Lægger en ventende PDF-omdannelse i køen for en netop oprettet/opdateret
+ * document_versions-række, hvor uploadet var en Office-fil (document_process_uploaded_file()
+ * returnerede 'needs_conversion' => true). Selve omdannelsen sker IKKE her —
+ * cron_process_conversions.php plukker ventende rækker op og udfører dem, helt uafhængigt
+ * af denne sideforespørgsel (se "Asynkron PDF-konvertering" ved convert_office_file_to_pdf()).
+ */
+function document_queue_conversion(PDO $db, int $versionId, int $organizationId): void {
+    $stmt = $db->prepare("INSERT INTO conversion_queue (document_version_id, organization_id, status) VALUES (?, ?, 'Venter')");
+    $stmt->execute([$versionId, $organizationId]);
+}
+
+/**
+ * Den seneste kø-række for en given version, eller null hvis der ingen er (fx en version
+ * der aldrig har krævet konvertering, eller endnu ikke er forsøgt). Bruges af document.php
+ * til at vise "Konverterer…"/"Fejlet"-tilstanden, mens stored_filename stadig er null.
+ */
+function document_version_conversion_status(PDO $db, int $versionId): ?array {
+    $stmt = $db->prepare('SELECT * FROM conversion_queue WHERE document_version_id = ? ORDER BY id DESC LIMIT 1');
+    $stmt->execute([$versionId]);
+    $row = $stmt->fetch();
+    return $row ?: null;
 }
 
 /**
@@ -284,24 +293,31 @@ function document_process_uploaded_file(array $file): array {
  * kørsel. Til gengæld må to konverteringer ikke køre SAMTIDIG mod samme profil (det kan
  * få LibreOffice-processerne til at låse hinanden); det forhindres i stedet med en
  * fil-lås (flock), der lader et andet samtidigt kald vente i kø fremfor at fejle.
- * Afbrydes desuden med en timeout (40 sek., se $timeoutSeconds nedenfor), så en enkelt
+ * Afbrydes desuden med en timeout (se $timeoutSeconds nedenfor), så en enkelt
  * fastlåst/uventet langsom konvertering (korrupt fil, usædvanlige skrifttyper, makroer)
- * ikke kan blokere uploadet på ubestemt tid.
+ * ikke kan blokere processen på ubestemt tid.
  *
- * **Automatisk gensøg ved timeout (fundet/besluttet 2026-12-02, se memory):** direkte
- * fejlsøgning på serveren (via SSH, `time` og `strace`) viste at konverteringen af
- * den SAMME fil, med den SAMME kommando, nogle gange tager 2-19 sekunder og andre gange
- * ca. 180 sekunder (altid forbi vores egen 40-sekunders grænse, så den opleves som en
- * fejl) — uden nogen målbar CPU-belastning i de langsomme tilfælde (`user`/`sys`-tiden
- * var stadig under 1 sekund). Det udelukker både filens kompleksitet og serverens
- * regnekraft som årsag; det er et periodisk, kortvarigt "hik" et sted i server-/
- * netværksmiljøet (DNS-opslag af serverens eget hostname blev testet og udelukket
- * specifikt). Hik'et kunne ikke genskabes pålideligt nok til at finde den præcise kilde
- * (5 gentagne forsøg under `strace` ramte det slet ikke). Da det tydeligvis er sjældent
- * og forbigående, ikke noget der bider sig fast, er den pragmatiske løsning valgt
- * fremfor fortsat fejlsøgning: ét automatisk gensøg, internt i denne funktion, før
- * brugeren overhovedet ser en fejl — kun ved selve timeout (ikke ved andre fejl, som
- * manglende LIBREOFFICE_BIN eller en reelt korrupt fil, hvor et gensøg ikke hjælper).
+ * **Kaldes nu fra et cron-job, ikke fra selve sideforespørgslen (omlagt 2026-12-02, se
+ * memory):** direkte fejlsøgning på serveren (via SSH, `time` og `strace`) viste at
+ * konverteringen af den SAMME fil, med den SAMME kommando, nogle gange tager 2-19
+ * sekunder og andre gange ca. 180 sekunder — uden nogen målbar CPU-belastning i de
+ * langsomme tilfælde (`user`/`sys`-tiden var stadig under 1 sekund). Det udelukker både
+ * filens kompleksitet og serverens regnekraft som årsag; det er et periodisk, kortvarigt
+ * "hik" et sted i server-/netværksmiljøet (DNS-opslag af serverens eget hostname blev
+ * testet og udelukket specifikt). Hik'et kunne ikke genskabes pålideligt nok til at finde
+ * den præcise kilde (5 gentagne forsøg under `strace` ramte det slet ikke). To
+ * successive forsøg på selve timeout/gensøg-finjustering (automatisk gensøg, derefter en
+ * samlet deadline for begge forsøg) løste ikke det grundlæggende problem: begge var
+ * stadig underlagt webhotellets egen PHP-tidsgrænse (max_execution_time, 60 sek.) for
+ * HELE sideforespørgslen, og en konvertering, der reelt tager 180 sekunder, kan ALDRIG
+ * nås inden for den grænse, uanset hvor den tid fordeles mellem forsøg. Den egentlige
+ * rettelse er arkitektonisk: selve konverteringen er flyttet væk fra web-forespørgslen
+ * og ind i et separat cron-job (cron_process_conversions.php, se dette og
+ * includes/documents.php's document_queue_conversion()), der ikke er underlagt nogen
+ * ekstern tidsgrænse. Denne funktion kører derfor nu med rigelig tid (se $timeoutSeconds
+ * nedenfor, sat højt — 240 sek. — som et sikkerhedsnet mod en reelt fastlåst proces, ikke
+ * som en reel forventet grænse) og i ét enkelt forsøg; retry-/deadline-logikken fra de to
+ * tidligere forsøg er fjernet, da den ikke længere løser noget reelt problem.
  *
  * Returnerer ['ok' => bool, 'error' => ?string, 'pdf_path' => ?string].
  */
@@ -329,150 +345,122 @@ function convert_office_file_to_pdf(string $sourcePath, string $outputDir): arra
         return ['ok' => false, 'error' => t('upload.error.conversion_failed'), 'pdf_path' => null];
     }
 
-    // Op til to forsøg: lykkes første forsøg ikke pga. timeout, prøves automatisk én
-    // gang til (se funktionens docblok ovenfor, "Automatisk gensøg ved timeout") — ved
-    // enhver ANDEN fejl (fx proc_open selv fejler) gives der ikke noget gensøg, da det
-    // ikke ville hjælpe. Selve fil-låsen ($lockHandle) holdes fast gennem BEGGE forsøg,
-    // ikke genåbnet pr. forsøg — der er ingen grund til at give slip på den midtvejs.
-    //
-    // FUNDET 2026-12-02 (regression i selve gensøget ovenfor, rettet samme dag): med to
-    // faste 40-sekunders forsøg kunne de to forsøg TILSAMMEN bruge op til 80 sekunder på
-    // selve konverteringen alene — mere end webhotellets egen PHP-grænse
-    // (max_execution_time, 60 sek.) for HELE sideforespørgslen. Resultatet var en helt
-    // blank side efter ca. 1 minut: PHP selv dræbte hele forespørgslen med vold, midt i
-    // andet forsøg, FØR vores kode nogensinde nåede at vise vores egen pæne
-    // timeout-besked. Rettet ved at sætte en samlet deadline for BEGGE forsøg
-    // tilsammen (45 sek.), ikke en fast grænse pr. forsøg — giver god margin (15 sek.)
-    // til resten af samme forespørgsel (modtage/gemme filen, databasekald, rendering),
-    // og springer helt det andet forsøg over, hvis der ikke er rimelig tid tilbage til
-    // det (under 5 sek.), i stedet for at starte et forsøg der alligevel ikke kan nå at
-    // fuldføre.
-    $maxAttempts = 2;
+    // Ét enkelt forsøg (se funktionens docblok ovenfor — ingen retry-/deadline-logik
+    // længere, da kaldet nu sker fra cron_process_conversions.php, uden nogen ekstern
+    // tidsgrænse at tage hensyn til). Fil-låsen ($lockHandle) holdes fast gennem hele
+    // forsøget.
     $timedOut = false;
-    $overallDeadline = time() + 45;
 
-    for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
-        $remainingBudget = $overallDeadline - time();
-        if ($remainingBudget < 5) {
-            // For lidt tid tilbage til et meningsfuldt (gen)forsøg — stop her i stedet for
-            // at starte noget, der alligevel bliver afbrudt af selve PHP-grænsen.
+    // Selvhelbredende oprydning: hvis en TIDLIGERE konvertering blev dræbt udefra (fx
+    // af webhotellets egen request-timeout) FØR den selv nåede at rydde op, kan
+    // LibreOffice-processen (soffice.bin) være blevet efterladt som en levende
+    // spøgelsesproces, der stadig holder fast i LibreOffices EGEN interne profil-lås
+    // (en ".lock"-fil INDE i profilmappen — adskilt fra vores egen flock-fil ovenfor).
+    // Testet direkte 2026-12-01 (se memory): PHP's egen max_execution_time rammer
+    // IKKE en ventende/blokerende løkke som den nedenfor (kun ren CPU-beregning), så en
+    // ekstern afbrydelse af webhotellet springer vores eget "shutdown"-sikkerhedsnet
+    // over — vores egen flock bliver altid frigivet korrekt af selve operativsystemet
+    // ved en sådan afbrydelse, men den efterladte soffice-proces gør det IKKE
+    // automatisk. Da vi netop har taget vores egen flock herover, kan der ikke være en
+    // ANDEN, stadig levende/velopdragen konvertering i gang samtidig — finder vi
+    // alligevel en soffice-proces, der bruger denne profil, MÅ den derfor være en
+    // spøgelsesproces fra en død forælder. Ryd den proaktivt væk her, i stedet for at
+    // være afhængig af manuel oprydning via SSH hver gang.
+    if (is_file($profileDir . '/.lock')) {
+        exec('pgrep -f ' . escapeshellarg($profileDir) . ' 2>/dev/null', $strayPids);
+        foreach ($strayPids as $strayPid) {
+            $strayPid = (int) $strayPid;
+            if ($strayPid > 0) {
+                @exec('kill -9 ' . $strayPid . ' 2>/dev/null');
+            }
+        }
+        @unlink($profileDir . '/.lock');
+    }
+
+    // --nologo/--nofirststartwizard/--nocrashreport slår ting fra, der er irrelevante
+    // i en server-kontekst, og sparer en smule opstartstid (mindre, risikofri
+    // optimering, 2026-12-01).
+    //
+    // "exec " FØRST er vigtigt, ikke kosmetisk: proc_open() kører kommandoen via en
+    // shell (/bin/sh -c "..."), så uden "exec" er den proces, vi får et PID på, selve
+    // shell'en — soffice starter som dens BARN. Ved en timeout dræber proc_terminate()
+    // så kun shell'en, og den egentlige soffice-proces kan blive hængende som en
+    // forældreløs "spøgelsesproces", der stadig holder fast i den delte profil-mappe og
+    // dermed blokerer ALLE efterfølgende konverteringer (fundet 2026-12-01, se memory).
+    // "exec" får bash til at ERSTATTE sig selv med soffice i samme PID, så
+    // proc_terminate() rammer den rigtige proces.
+    $cmd = 'exec ' . escapeshellarg(LIBREOFFICE_BIN)
+        . ' --headless --norestore --nologo --nofirststartwizard --nocrashreport'
+        . ' -env:UserInstallation=' . escapeshellarg('file://' . $profileDir)
+        . ' --convert-to pdf --outdir ' . escapeshellarg(rtrim($outputDir, '/'))
+        . ' ' . escapeshellarg($sourcePath)
+        . ' 2>&1';
+
+    $process = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    if (!is_resource($process)) {
+        flock($lockHandle, LOCK_UN);
+        fclose($lockHandle);
+        return ['ok' => false, 'error' => t('upload.error.conversion_failed'), 'pdf_path' => null];
+    }
+    stream_set_blocking($pipes[1], false);
+    stream_set_blocking($pipes[2], false);
+
+    // Ekstra, billigt sikkerhedsnet (dækker IKKE hovedscenariet - se den selvhelbredende
+    // oprydning herover, som er den egentlige løsning): hvis PHP's EGEN interne
+    // max_execution_time skulle nå at afbryde scriptet, mens det rent faktisk udfører
+    // PHP-kode (ikke mens det venter blokerende, som vores egen løkke nedenfor gør -
+    // testet direkte 2026-12-01, se memory: en blokerende ventetid bliver IKKE afbrudt
+    // af max_execution_time, kun ren CPU-beregning er), kører PHP stadig registrerede
+    // "shutdown"-funktioner ved den slags intern timeout. Fanger derfor den smalle
+    // resterende sprække, uden at koste noget i det normale tilfælde.
+    $pid = proc_get_status($process)['pid'] ?? null;
+    register_shutdown_function(static function () use ($pid, $lockHandle, $profileDir) {
+        if ($pid) {
+            @exec('kill -9 ' . (int) $pid . ' 2>/dev/null');
+            @unlink($profileDir . '/.lock');
+        }
+        if (is_resource($lockHandle)) {
+            @flock($lockHandle, LOCK_UN);
+            @fclose($lockHandle);
+        }
+    });
+
+    // Sat højt (240 sek.) som et rent sikkerhedsnet mod en reelt fastlåst/hængende
+    // proces (korrupt fil, usædvanlige skrifttyper, makroer) — ikke som en reel
+    // forventet grænse: almindelige, vellykkede konverteringer tager 2-19 sek., og
+    // selv de observerede langsomme tilfælde (~180 sek., se funktionens docblok
+    // ovenfor) har rigelig plads under denne grænse, da der (i cron-konteksten,
+    // modsat tidligere) ikke er noget eksternt PHP max_execution_time at tage hensyn
+    // til.
+    $timeoutSeconds = 240;
+    $startedAt = time();
+
+    $status = proc_get_status($process);
+    while ($status['running']) {
+        // Dræn pipes løbende, så en LibreOffice-proces, der skriver meget til
+        // stdout/stderr, ikke kan blokere sig selv fast, fordi vi aldrig læser det ud
+        // (output'et bruges ikke til andet end at undgå denne lås).
+        stream_get_contents($pipes[1]);
+        stream_get_contents($pipes[2]);
+
+        if ((time() - $startedAt) >= $timeoutSeconds) {
+            proc_terminate($process, 9);
             $timedOut = true;
             break;
         }
-        // Selvhelbredende oprydning: hvis en TIDLIGERE konvertering blev dræbt udefra (fx
-        // af webhotellets egen request-timeout) FØR den selv nåede at rydde op, kan
-        // LibreOffice-processen (soffice.bin) være blevet efterladt som en levende
-        // spøgelsesproces, der stadig holder fast i LibreOffices EGEN interne profil-lås
-        // (en ".lock"-fil INDE i profilmappen — adskilt fra vores egen flock-fil ovenfor).
-        // Testet direkte 2026-12-01 (se memory): PHP's egen max_execution_time rammer
-        // IKKE en ventende/blokerende løkke som den nedenfor (kun ren CPU-beregning), så en
-        // ekstern afbrydelse af webhotellet springer vores eget "shutdown"-sikkerhedsnet
-        // over — vores egen flock bliver altid frigivet korrekt af selve operativsystemet
-        // ved en sådan afbrydelse, men den efterladte soffice-proces gør det IKKE
-        // automatisk. Da vi netop har taget vores egen flock herover, kan der ikke være en
-        // ANDEN, stadig levende/velopdragen konvertering i gang samtidig — finder vi
-        // alligevel en soffice-proces, der bruger denne profil, MÅ den derfor være en
-        // spøgelsesproces fra en død forælder. Ryd den proaktivt væk her, i stedet for at
-        // være afhængig af manuel oprydning via SSH hver gang. (Rammer også vores EGEN
-        // tvangsdræbte proces fra forsøg 1, hvis dette er forsøg 2.)
-        if (is_file($profileDir . '/.lock')) {
-            exec('pgrep -f ' . escapeshellarg($profileDir) . ' 2>/dev/null', $strayPids);
-            foreach ($strayPids as $strayPid) {
-                $strayPid = (int) $strayPid;
-                if ($strayPid > 0) {
-                    @exec('kill -9 ' . $strayPid . ' 2>/dev/null');
-                }
-            }
-            @unlink($profileDir . '/.lock');
-        }
-
-        // --nologo/--nofirststartwizard/--nocrashreport slår ting fra, der er irrelevante
-        // i en server-kontekst, og sparer en smule opstartstid (mindre, risikofri
-        // optimering, 2026-12-01).
-        //
-        // "exec " FØRST er vigtigt, ikke kosmetisk: proc_open() kører kommandoen via en
-        // shell (/bin/sh -c "..."), så uden "exec" er den proces, vi får et PID på, selve
-        // shell'en — soffice starter som dens BARN. Ved en timeout dræber proc_terminate()
-        // så kun shell'en, og den egentlige soffice-proces kan blive hængende som en
-        // forældreløs "spøgelsesproces", der stadig holder fast i den delte profil-mappe og
-        // dermed blokerer ALLE efterfølgende konverteringer (fundet 2026-12-01, se memory).
-        // "exec" får bash til at ERSTATTE sig selv med soffice i samme PID, så
-        // proc_terminate() rammer den rigtige proces.
-        $cmd = 'exec ' . escapeshellarg(LIBREOFFICE_BIN)
-            . ' --headless --norestore --nologo --nofirststartwizard --nocrashreport'
-            . ' -env:UserInstallation=' . escapeshellarg('file://' . $profileDir)
-            . ' --convert-to pdf --outdir ' . escapeshellarg(rtrim($outputDir, '/'))
-            . ' ' . escapeshellarg($sourcePath)
-            . ' 2>&1';
-
-        $process = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-        if (!is_resource($process)) {
-            flock($lockHandle, LOCK_UN);
-            fclose($lockHandle);
-            return ['ok' => false, 'error' => t('upload.error.conversion_failed'), 'pdf_path' => null];
-        }
-        stream_set_blocking($pipes[1], false);
-        stream_set_blocking($pipes[2], false);
-
-        // Ekstra, billigt sikkerhedsnet (dækker IKKE hovedscenariet - se den selvhelbredende
-        // oprydning herover, som er den egentlige løsning): hvis PHP's EGEN interne
-        // max_execution_time skulle nå at afbryde scriptet, mens det rent faktisk udfører
-        // PHP-kode (ikke mens det venter blokerende, som vores egen løkke nedenfor gør -
-        // testet direkte 2026-12-01, se memory: en blokerende ventetid bliver IKKE afbrudt
-        // af max_execution_time, kun ren CPU-beregning er), kører PHP stadig registrerede
-        // "shutdown"-funktioner ved den slags intern timeout. Fanger derfor den smalle
-        // resterende sprække, uden at koste noget i det normale tilfælde.
-        $pid = proc_get_status($process)['pid'] ?? null;
-        register_shutdown_function(static function () use ($pid, $lockHandle, $profileDir) {
-            if ($pid) {
-                @exec('kill -9 ' . (int) $pid . ' 2>/dev/null');
-                @unlink($profileDir . '/.lock');
-            }
-            if (is_resource($lockHandle)) {
-                @flock($lockHandle, LOCK_UN);
-                @fclose($lockHandle);
-            }
-        });
-
-        // Denne konkrete kørsels timeout er det mindste af "25 sek." (et fornuftigt loft
-        // pr. forsøg — rigeligt over de 2-19 sek. almindelige, vellykkede konverteringer
-        // tager, se memory) og hvad der reelt er tilbage af den SAMLEDE deadline for begge
-        // forsøg (se $overallDeadline ovenfor) — sikrer at vi aldrig selv bruger mere af
-        // PHP's egen max_execution_time, end vi har regnet med, uanset hvor meget tid
-        // forsøg 1 allerede har brugt.
-        $timeoutSeconds = min(25, $remainingBudget);
-        $startedAt = time();
-        $timedOut = false;
-
+        usleep(200000);
         $status = proc_get_status($process);
-        while ($status['running']) {
-            // Dræn pipes løbende, så en LibreOffice-proces, der skriver meget til
-            // stdout/stderr, ikke kan blokere sig selv fast, fordi vi aldrig læser det ud
-            // (output'et bruges ikke til andet end at undgå denne lås).
-            stream_get_contents($pipes[1]);
-            stream_get_contents($pipes[2]);
+    }
 
-            if ((time() - $startedAt) >= $timeoutSeconds) {
-                proc_terminate($process, 9);
-                $timedOut = true;
-                break;
-            }
-            usleep(200000);
-            $status = proc_get_status($process);
-        }
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
 
-        fclose($pipes[1]);
-        fclose($pipes[2]);
-        proc_close($process);
-
-        if (!$timedOut) {
-            break;
-        }
-
+    if ($timedOut) {
         // En tvangsdræbt proces kan efterlade LibreOffices egen interne profil-lås,
-        // som ellers ville få NÆSTE forsøg (gensøget her, eller en senere helt separat
-        // konvertering) til at tro profilen stadig er i brug og hænge/fejle unødigt —
-        // ryddet proaktivt op her, best-effort, FØR et evt. gensøg.
+        // som ellers ville få NÆSTE (helt separate) konvertering til at tro profilen
+        // stadig er i brug og hænge/fejle unødigt — ryddet proaktivt op her,
+        // best-effort.
         @unlink($profileDir . '/.lock');
     }
 

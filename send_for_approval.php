@@ -71,9 +71,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $newSourceStoredName = null;
         $newSourceOriginalFilename = null;
         $fileReady = true;
+        // Se upload_version.php for samme begrundelse: sat til sandt når den (nye)
+        // fil skal igennem asynkron PDF-konvertering (cron_process_conversions.php),
+        // ikke konverteret med det samme her i selve sideforespørgslen.
+        $needsConversion = false;
 
         if ($attachNewFile) {
-            // Samme automatiske Word/Excel → PDF-konvertering som upload_version.php —
+            // Samme asynkrone Word/Excel → PDF-konvertering som upload_version.php —
             // se document_process_uploaded_file() i includes/documents.php.
             $result = document_process_uploaded_file($file);
             if (!$result['ok']) {
@@ -84,6 +88,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $newOriginalFilename = $result['original_filename'];
                 $newSourceStoredName = $result['source_stored_filename'];
                 $newSourceOriginalFilename = $result['source_original_filename'];
+                $needsConversion = $result['needs_conversion'];
             }
         }
 
@@ -117,6 +122,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($doc['checked_out_by']) {
                 $stmt = $db->prepare('UPDATE documents SET checked_out_by = NULL, checked_out_at = NULL WHERE id = ?');
                 $stmt->execute([$id]);
+            }
+
+            if ($needsConversion) {
+                document_queue_conversion($db, (int) $version['id'], $user['organization_id']);
+
+                // Se upload_version.php for samme begrundelse: godkenderen underrettes først
+                // af cron_process_conversions.php, når filen rent faktisk er klar.
+                log_action($id, (int) $version['id'], 'Sendt til godkendelse', 'Sendt til PDF-konvertering, afventer godkendelse hos ' . $selectedApprover['name']);
+
+                header('Location: document.php?id=' . $id . '&msg=queued_for_conversion');
+                exit;
             }
 
             log_action($id, (int) $version['id'], 'Sendt til godkendelse', 'Sendt til godkendelse hos ' . $selectedApprover['name'] . ($attachNewFile ? ' (med opdateret fil)' : ''));

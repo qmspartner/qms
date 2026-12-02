@@ -66,6 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'ackno
 
 $rejectError = ($_GET['error'] ?? '') === 'reason_required';
 $configApprovalError = ($_GET['error'] ?? '') === 'config_approval_restricted';
+$conversionPendingError = ($_GET['error'] ?? '') === 'conversion_pending';
 
 $stmt = $db->prepare('
     SELECT v.*, up.name AS uploaded_by_name, ap.name AS approved_by_name, aa.name AS assigned_approver_name
@@ -104,6 +105,22 @@ $logEntries = $stmt->fetchAll();
 
 $canApprove = can_approve_documents($user) && (!$doc['is_configuration_item'] || $user['role'] === 'admin');
 $canEdit = can_edit_documents($user);
+
+// En "skal" (oprettet uden fil endnu, se upload_version.php's "Jeg har ikke filen klar
+// endnu") har HVERKEN en endelig fil ELLER en kildefil at konvertere — adskilt her fra en
+// version der AFVENTER asynkron PDF-konvertering (har en kildefil, men endnu ikke en
+// stored_filename, se cron_process_conversions.php), som ikke skal vises/behandles som en
+// skal (den har jo rent faktisk en fil, den er bare ikke færdigkonverteret endnu).
+$isSkeleton = $versions && $versions[0]['status'] === 'Kladde' && !$versions[0]['stored_filename'] && !$versions[0]['source_stored_filename'];
+
+$latestConversion = null;
+$isConverting = false;
+$conversionFailed = false;
+if ($versions && !$versions[0]['stored_filename'] && $versions[0]['source_stored_filename']) {
+    $latestConversion = document_version_conversion_status($db, (int) $versions[0]['id']);
+    $isConverting = !$latestConversion || in_array($latestConversion['status'], ['Venter', 'I gang'], true);
+    $conversionFailed = $latestConversion && $latestConversion['status'] === 'Fejlet';
+}
 
 // Dokument-reservation (se includes/functions.php): forhindrer at to personer uafhængigt
 // af hinanden begynder at opdatere samme dokument. $checkoutBlocksMe afgør om "Upload ny
@@ -161,14 +178,37 @@ render_header($doc['title']);
 <?php if (($_GET['msg'] ?? '') === 'sent_for_approval'): ?>
     <p class="alert alert-success"><?= h(t('sendforapproval.msg.sent')) ?></p>
 <?php endif; ?>
+<?php if (($_GET['msg'] ?? '') === 'queued_for_conversion'): ?>
+    <p class="alert alert-success"><?= h(t('doc.msg.queued_for_conversion')) ?></p>
+<?php endif; ?>
+<?php if ($conversionPendingError): ?>
+    <p class="alert alert-danger"><?= h(t('doc.error.conversion_pending')) ?></p>
+<?php endif; ?>
 
-<?php $isSkeleton = $versions && $versions[0]['status'] === 'Kladde' && !$versions[0]['stored_filename']; ?>
 <?php if ($isSkeleton): ?>
     <div class="alert alert-warning" style="display:flex; gap:12px; align-items:flex-start;">
         <span>⚠</span>
         <div>
             <strong><?= h(t('doc.skeleton.title')) ?></strong>
             <p style="margin:4px 0 0;"><?= h(t('doc.skeleton.intro')) ?></p>
+        </div>
+    </div>
+<?php endif; ?>
+<?php if ($isConverting): ?>
+    <div class="alert alert-warning" style="display:flex; gap:12px; align-items:flex-start;">
+        <span>⏳</span>
+        <div>
+            <strong><?= h(t('doc.converting.title')) ?></strong>
+            <p style="margin:4px 0 0;"><?= h(t('doc.converting.intro')) ?></p>
+        </div>
+    </div>
+<?php endif; ?>
+<?php if ($conversionFailed): ?>
+    <div class="alert alert-danger" style="display:flex; gap:12px; align-items:flex-start;">
+        <span>⚠</span>
+        <div>
+            <strong><?= h(t('doc.conversion_failed.title')) ?></strong>
+            <p style="margin:4px 0 0;"><?= h(t('doc.conversion_failed.intro')) ?></p>
         </div>
     </div>
 <?php endif; ?>
@@ -225,6 +265,8 @@ render_header($doc['title']);
         <span style="display:flex; align-items:center; gap:6px;">
             <span class="<?= status_badge_class($doc['status']) ?>"><?= h(status_label($doc['status'])) ?></span>
             <?php if ($isSkeleton): ?><span class="badge badge-neutral"><?= h(t('doc.skeleton.badge')) ?></span><?php endif; ?>
+            <?php if ($isConverting): ?><span class="badge badge-neutral"><?= h(t('doc.converting.badge')) ?></span><?php endif; ?>
+            <?php if ($conversionFailed): ?><span class="badge badge-danger"><?= h(t('doc.conversion_failed.badge')) ?></span><?php endif; ?>
         </span>
     </div>
 
@@ -259,7 +301,7 @@ render_header($doc['title']);
             <a class="button" href="quality_plan_detail.php?version_id=<?= (int)$versions[0]['id'] ?>"><?= h(t('doc.open_quality_plan')) ?></a>
         <?php endif; ?>
         <?php $isQualityPlan = $doc['category'] === 'Leverance-kvalitetsplan'; ?>
-        <?php $isDraftReadyToSend = $doc['status'] === 'Kladde' && $versions && $versions[0]['status'] === 'Kladde'; ?>
+        <?php $isDraftReadyToSend = $doc['status'] === 'Kladde' && $versions && $versions[0]['status'] === 'Kladde' && $versions[0]['stored_filename']; ?>
         <?php if ($canEdit && $isDraftReadyToSend && !$isSkeleton): ?>
             <a class="button" href="send_for_approval.php?id=<?= (int)$doc['id'] ?>"><?= h(t('sendforapproval.action')) ?></a>
         <?php endif; ?>
@@ -367,6 +409,13 @@ render_header($doc['title']);
                     <?php if ($v['import_source_reference']): ?>
                         <p class="muted"><?= h(t('doc.import_source')) ?> <?= h($v['import_source_reference']) ?></p>
                     <?php endif; ?>
+                <?php elseif (!$v['stored_filename'] && $v['source_stored_filename']): ?>
+                    <?php $vConversion = document_version_conversion_status($db, (int) $v['id']); ?>
+                    <?php if ($vConversion && $vConversion['status'] === 'Fejlet'): ?>
+                        <p class="muted"><?= h(t('doc.conversion_failed.version_note')) ?></p>
+                    <?php else: ?>
+                        <p class="muted"><?= h(t('doc.converting.version_note')) ?></p>
+                    <?php endif; ?>
                 <?php elseif ($v['assigned_approver_name']): ?>
                     <p class="muted"><?= h(t('doc.awaiting_approval')) ?> <?= h($v['assigned_approver_name']) ?></p>
                 <?php elseif ($v['status'] === 'Kladde' && !$v['stored_filename']): ?>
@@ -384,7 +433,7 @@ render_header($doc['title']);
                 <?php if ($canEdit && !empty($v['source_stored_filename'])): ?>
                     <a href="download_source.php?version_id=<?= (int)$v['id'] ?>"><?= h(t('doc.download_source')) ?></a>
                 <?php endif; ?>
-                <?php if ($canApprove && $v['status'] === 'Til godkendelse'): ?>
+                <?php if ($canApprove && $v['status'] === 'Til godkendelse' && $v['stored_filename']): ?>
                     <form method="post" action="approve.php" class="inline-form">
     <?= csrf_field() ?>
                         <input type="hidden" name="version_id" value="<?= (int)$v['id'] ?>">

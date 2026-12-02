@@ -34,6 +34,19 @@ if ($document['is_configuration_item'] && $user['role'] !== 'admin') {
     exit;
 }
 
+// En version uden stored_filename endnu (afventer eller er fejlet i asynkron
+// PDF-konvertering, se cron_process_conversions.php/includes/documents.php) kan ikke
+// godkendes eller afvises — der er intet læsbart indhold at tage stilling til endnu.
+// UI'et skjuler allerede godkend/afvis-knapperne i dette tilfælde (se document.php), men
+// håndhæves her igen, da denne side også kan nås direkte.
+$stmt = $db->prepare('SELECT stored_filename FROM document_versions WHERE id = ? AND document_id = ?');
+$stmt->execute([$versionId, $documentId]);
+$storedFilenameCheck = $stmt->fetchColumn();
+if ($storedFilenameCheck === false || $storedFilenameCheck === null) {
+    header('Location: document.php?id=' . $documentId . '&error=conversion_pending');
+    exit;
+}
+
 // Ved afvisning er en begrundelse obligatorisk.
 if ($decision === 'reject' && $reason === '') {
     header('Location: document.php?id=' . $documentId . '&error=reason_required');

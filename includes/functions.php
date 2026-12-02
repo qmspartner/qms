@@ -1571,10 +1571,13 @@ function render_footer(): void {
         });
     });
 
-    // Viser en forklarende besked, mens siden venter på en server-side LibreOffice-
-    // konvertering (kan tage et øjeblik, se includes/documents.php) — i stedet for
-    // kun browserens egen, uforklarede indlæsnings-ikon. Opt-in pr. formular via
-    // attributten data-convert-notice, samme mønster som data-preserve ovenfor.
+    // Viser en forklarende besked mens selve uploadet gemmes og (for Word-/Excel-filer)
+    // sættes i kø til asynkron PDF-konvertering — i stedet for kun browserens egen,
+    // uforklarede indlæsnings-ikon. Selve LibreOffice-konverteringen sker IKKE længere i
+    // denne forespørgsel (omlagt 2026-12-02, se CLAUDE.md/memory) — den køres af et
+    // separat cron-job (cron_process_conversions.php), så denne besked ses kun kortvarigt,
+    // mens filen uploades og lægges i køen. Opt-in pr. formular via attributten
+    // data-convert-notice, samme mønster som data-preserve ovenfor.
     document.querySelectorAll('form[data-convert-notice]').forEach(function (form) {
         form.addEventListener('submit', function () {
             var fileInput = form.querySelector('input[type="file"]');

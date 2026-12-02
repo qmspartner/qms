@@ -169,6 +169,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $originalFilename = null;
         $sourceStoredName = null;
         $sourceOriginalFilename = null;
+        // Sat til sandt når den uploadede fil er en Word-/Excel-fil, der afventer
+        // asynkron PDF-konvertering (se includes/documents.php's
+        // document_process_uploaded_file()/document_queue_conversion() og
+        // cron_process_conversions.php) — konverteringen sker IKKE længere her i selve
+        // sideforespørgslen (omlagt 2026-12-02, se memory).
+        $needsConversion = false;
 
         if ($isSkeletonCreate) {
             // Ingen fil at behandle — det er hele pointen med en skal.
@@ -184,10 +190,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $fileReady = true;
             }
         } else {
-            // Word-/Excel-filer konverteres automatisk til PDF her (LibreOffice
-            // headless, server-side) — se document_process_uploaded_file() i
-            // includes/documents.php. Kildefilen (Office-filen) gemmes samtidig, så
-            // den kan bruges til at redigere videre på dokumentet senere.
+            // Word-/Excel-filer skal konverteres til PDF, men IKKE længere her i selve
+            // sideforespørgslen — se document_process_uploaded_file() i
+            // includes/documents.php, der blot gemmer kildefilen og sætter
+            // 'needs_conversion' => true for disse. Selve konverteringen sker i stedet
+            // asynkront via cron_process_conversions.php (document_queue_conversion()
+            // kaldes nedenfor, efter versionen er indsat).
             $result = document_process_uploaded_file($file);
             if (!$result['ok']) {
                 $error = $result['error'];
@@ -196,6 +204,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $originalFilename = $result['original_filename'];
                 $sourceStoredName = $result['source_stored_filename'];
                 $sourceOriginalFilename = $result['source_original_filename'];
+                $needsConversion = $result['needs_conversion'];
                 $fileReady = true;
             }
         }
@@ -234,6 +243,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ]);
                     $versionId = (int) $db->lastInsertId();
 
+                    if ($needsConversion) {
+                        document_queue_conversion($db, $versionId, $user['organization_id']);
+                    }
+
                     if (!$isDraftCreate) {
                         $stmt = $db->prepare("UPDATE documents SET status = 'Til godkendelse' WHERE id = ?");
                         $stmt->execute([$docId]);
@@ -260,6 +273,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         exit;
                     }
 
+                    if ($needsConversion) {
+                        // Filen konverteres først asynkront (se document_queue_conversion()
+                        // ovenfor) — godkenderen er allerede valgt og gemt på versionen, men
+                        // underrettes først af cron_process_conversions.php, NÅR filen rent
+                        // faktisk er klar til at blive godkendt (der er ingen pointe i at bede
+                        // godkenderen tjekke et dokument, der endnu ikke har en læsbar fil).
+                        log_action($docId, $versionId, 'Ny version uploadet', $knownVersionNumber !== '' ? ('Version ' . $knownVersionNumber . ' sendt til PDF-konvertering, afventer godkendelse hos ' . $selectedApprover['name']) : ('Sendt til PDF-konvertering, afventer godkendelse hos ' . $selectedApprover['name']));
+
+                        header('Location: document.php?id=' . $docId . '&msg=queued_for_conversion');
+                        exit;
+                    }
+
                     log_action($docId, $versionId, 'Ny version uploadet', $knownVersionNumber !== '' ? ('Version ' . $knownVersionNumber . ' sendt til godkendelse hos ' . $selectedApprover['name']) : ('Sendt til godkendelse hos ' . $selectedApprover['name']));
 
                     require_once __DIR__ . '/includes/notifications.php';
@@ -267,7 +292,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $finalDocNumber = $existingDoc ? $existingDoc['doc_number'] : $docNumber;
                     notify_assigned_approver($selectedApprover, $docId, $docTitle, $finalDocNumber, $knownVersionNumber, $user['name']);
 
-                    header('Location: index.php');
+                    header('Location: document.php?id=' . $docId . '&msg=sent_for_approval');
                     exit;
                 } catch (Exception $e) {
                     $db->rollBack();
