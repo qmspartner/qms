@@ -334,10 +334,31 @@ function convert_office_file_to_pdf(string $sourcePath, string $outputDir): arra
     // enhver ANDEN fejl (fx proc_open selv fejler) gives der ikke noget gensøg, da det
     // ikke ville hjælpe. Selve fil-låsen ($lockHandle) holdes fast gennem BEGGE forsøg,
     // ikke genåbnet pr. forsøg — der er ingen grund til at give slip på den midtvejs.
+    //
+    // FUNDET 2026-12-02 (regression i selve gensøget ovenfor, rettet samme dag): med to
+    // faste 40-sekunders forsøg kunne de to forsøg TILSAMMEN bruge op til 80 sekunder på
+    // selve konverteringen alene — mere end webhotellets egen PHP-grænse
+    // (max_execution_time, 60 sek.) for HELE sideforespørgslen. Resultatet var en helt
+    // blank side efter ca. 1 minut: PHP selv dræbte hele forespørgslen med vold, midt i
+    // andet forsøg, FØR vores kode nogensinde nåede at vise vores egen pæne
+    // timeout-besked. Rettet ved at sætte en samlet deadline for BEGGE forsøg
+    // tilsammen (45 sek.), ikke en fast grænse pr. forsøg — giver god margin (15 sek.)
+    // til resten af samme forespørgsel (modtage/gemme filen, databasekald, rendering),
+    // og springer helt det andet forsøg over, hvis der ikke er rimelig tid tilbage til
+    // det (under 5 sek.), i stedet for at starte et forsøg der alligevel ikke kan nå at
+    // fuldføre.
     $maxAttempts = 2;
     $timedOut = false;
+    $overallDeadline = time() + 45;
 
     for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
+        $remainingBudget = $overallDeadline - time();
+        if ($remainingBudget < 5) {
+            // For lidt tid tilbage til et meningsfuldt (gen)forsøg — stop her i stedet for
+            // at starte noget, der alligevel bliver afbrudt af selve PHP-grænsen.
+            $timedOut = true;
+            break;
+        }
         // Selvhelbredende oprydning: hvis en TIDLIGERE konvertering blev dræbt udefra (fx
         // af webhotellets egen request-timeout) FØR den selv nåede at rydde op, kan
         // LibreOffice-processen (soffice.bin) være blevet efterladt som en levende
@@ -413,16 +434,13 @@ function convert_office_file_to_pdf(string $sourcePath, string $outputDir): arra
             }
         });
 
-        // 40 sek. — fundet 2026-12-01: webhotellets PHP-timeout (max_execution_time) var
-        // sat til kun 30 sek., markant under den tidligere værdi her (60 sek.), så PHP selv
-        // afbrød hele siden med vold, LÆNGE før denne løkke nogensinde nåede at opdage
-        // timeout'et og rydde pænt op — præcis den situation, sikkerhedsnettet ovenfor nu
-        // også dækker. Webhotellets grænse er siden hævet til 60 sek., men holdes bevidst
-        // med god margin her (ikke sat til de fulde 60), da resten af samme PHP-forespørgsel
-        // (modtage/gemme filen m.v.) også bruger af det samme tidsbudget — og fordi vi med
-        // gensøget (se ovenfor) hellere vil nå at prøve to korte/mellemlange forsøg end ét
-        // enkelt, meget langt forsøg.
-        $timeoutSeconds = 40;
+        // Denne konkrete kørsels timeout er det mindste af "25 sek." (et fornuftigt loft
+        // pr. forsøg — rigeligt over de 2-19 sek. almindelige, vellykkede konverteringer
+        // tager, se memory) og hvad der reelt er tilbage af den SAMLEDE deadline for begge
+        // forsøg (se $overallDeadline ovenfor) — sikrer at vi aldrig selv bruger mere af
+        // PHP's egen max_execution_time, end vi har regnet med, uanset hvor meget tid
+        // forsøg 1 allerede har brugt.
+        $timeoutSeconds = min(25, $remainingBudget);
         $startedAt = time();
         $timedOut = false;
 
