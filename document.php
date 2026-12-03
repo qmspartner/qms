@@ -209,7 +209,19 @@ $renderVersionRow = function (array $v) use ($db, $doc, $isQualityPlan, $canEdit
                 <a href="quality_plan_detail.php?version_id=<?= (int) $v['id'] ?>"><?= h(t('doc.open_quality_plan')) ?></a>
             <?php endif; ?>
             <?php if ($v['stored_filename']): ?>
-                <a href="download.php?version_id=<?= (int) $v['id'] ?>"><?= h(t('doc.download')) ?></a>
+                <?php if (previewable_mime_type($v['stored_filename'])): ?>
+                    <!-- Besluttet 2026-12 (sammen med Lennart, efter at det gik op for os at
+                         browserens egen viewer alligevel har sin egen download-/
+                         printfunktion): et "Vis"-link til den indlejrede viewer, i stedet for
+                         vores eget Download-link, når filtypen kan forhåndsvises. Åbner i en
+                         ny fane (target="_blank") — det er en FULD browserside med den
+                         indbyggede pdf-/billedviewer, ikke en lille indlejret ramme som på
+                         Dokument-fanen, så den egner sig bedre til at kigge en ældre version
+                         igennem. -->
+                    <a href="view_document.php?version_id=<?= (int) $v['id'] ?>" target="_blank" rel="noopener"><?= h(t('doc.view')) ?></a>
+                <?php else: ?>
+                    <a href="download.php?version_id=<?= (int) $v['id'] ?>"><?= h(t('doc.download')) ?></a>
+                <?php endif; ?>
             <?php endif; ?>
             <?php if ($canEdit && !empty($v['source_stored_filename'])): ?>
                 <a href="download_source.php?version_id=<?= (int) $v['id'] ?>"><?= h(t('doc.download_source')) ?></a>
@@ -421,9 +433,6 @@ render_header($doc['title']);
             </div>
         <?php endif; ?>
         <div class="button-row" style="margin-top:16px;">
-            <?php if ($versions && $versions[0]['stored_filename']): ?>
-                <a class="button" href="download.php?version_id=<?= (int)$versions[0]['id'] ?>"><?= h(t('doc.download_latest')) ?></a>
-            <?php endif; ?>
             <?php if ($isQualityPlan && $versions): ?>
                 <a class="button" href="quality_plan_detail.php?version_id=<?= (int)$versions[0]['id'] ?>"><?= h(t('doc.open_quality_plan')) ?></a>
             <?php endif; ?>
@@ -458,7 +467,14 @@ render_header($doc['title']);
                 <iframe class="doc-preview-frame" src="view_document.php?version_id=<?= (int) $previewVersion['id'] ?>" title="<?= h(t('doc.preview.title')) ?>"></iframe>
                 <p class="muted" style="margin-top:8px; font-size:12.5px;"><?= h(t('doc.preview.showing_version', ['version' => $previewVersion['version_number']])) ?></p>
             <?php elseif ($previewVersion): ?>
-                <p class="muted"><?= h(t('doc.preview.unsupported_type')) ?></p>
+                <!-- Eneste sted "Download seneste version"-knappen reelt stadig er nødvendig
+                     (besluttet 2026-12): en fil der ikke kan forhåndsvises (fx en ældre,
+                     ikke-konverteret importeret docx/xlsx) har ingen anden vej til filen,
+                     nu hvor den generelle Download-knap er fjernet. -->
+                <p class="muted">
+                    <?= h(t('doc.preview.unsupported_type')) ?>
+                    <a href="download.php?version_id=<?= (int) $previewVersion['id'] ?>"><?= h(t('doc.download')) ?></a>
+                </p>
             <?php else: ?>
                 <p class="muted"><?= h(t('doc.preview.none')) ?></p>
             <?php endif; ?>
