@@ -197,6 +197,7 @@ if ($doc['requires_acknowledgment'] && $doc['current_version_id']) {
 // nøjagtig samme if/elseif-kæde som før kan genbruges uændret, og kun vises bag et
 // <details>-udfold, når der rent faktisk ER noget at vise.
 $renderVersionRow = function (array $v) use ($db, $doc, $isQualityPlan, $canEdit, $canApprove): void {
+    $vMime = $v['stored_filename'] ? previewable_mime_type($v['stored_filename']) : null;
     ?>
     <div class="version-row-compact">
         <div class="version-row-main">
@@ -208,20 +209,11 @@ $renderVersionRow = function (array $v) use ($db, $doc, $isQualityPlan, $canEdit
             <?php if ($isQualityPlan): ?>
                 <a href="quality_plan_detail.php?version_id=<?= (int) $v['id'] ?>"><?= h(t('doc.open_quality_plan')) ?></a>
             <?php endif; ?>
-            <?php if ($v['stored_filename']): ?>
-                <?php if (previewable_mime_type($v['stored_filename'])): ?>
-                    <!-- Besluttet 2026-12 (sammen med Lennart, efter at det gik op for os at
-                         browserens egen viewer alligevel har sin egen download-/
-                         printfunktion): et "Vis"-link til den indlejrede viewer, i stedet for
-                         vores eget Download-link, når filtypen kan forhåndsvises. Åbner i en
-                         ny fane (target="_blank") — det er en FULD browserside med den
-                         indbyggede pdf-/billedviewer, ikke en lille indlejret ramme som på
-                         Dokument-fanen, så den egner sig bedre til at kigge en ældre version
-                         igennem. -->
-                    <a href="view_document.php?version_id=<?= (int) $v['id'] ?>" target="_blank" rel="noopener"><?= h(t('doc.view')) ?></a>
-                <?php else: ?>
-                    <a href="download.php?version_id=<?= (int) $v['id'] ?>"><?= h(t('doc.download')) ?></a>
-                <?php endif; ?>
+            <?php if ($v['stored_filename'] && !$vMime): ?>
+                <!-- Kun et rigtigt Download-link her for filtyper der IKKE kan
+                     forhåndsvises (fx en ældre, ikke-konverteret importeret fil) — for
+                     forhåndsviselige filer vises i stedet et "Vis"-udfold nedenfor. -->
+                <a href="download.php?version_id=<?= (int) $v['id'] ?>"><?= h(t('doc.download')) ?></a>
             <?php endif; ?>
             <?php if ($canEdit && !empty($v['source_stored_filename'])): ?>
                 <a href="download_source.php?version_id=<?= (int) $v['id'] ?>"><?= h(t('doc.download_source')) ?></a>
@@ -238,6 +230,22 @@ $renderVersionRow = function (array $v) use ($db, $doc, $isQualityPlan, $canEdit
             <?php endif; ?>
         </div>
     </div>
+    <?php if ($vMime): ?>
+        <!-- Besluttet 2026-12 (efter tilbagemelding: et "Vis"-link der åbnede filen i en
+             ny fane fik medarbejdere til at fare vild og i sidste ende lukke hele
+             browseren) — "Vis" folder i stedet den samme indlejrede viewer ud HER på
+             siden, ligesom Dokument-fanens forhåndsvisning, så brugeren aldrig forlader
+             systemet. loading="lazy" (sammen med at <details> er lukket som udgangspunkt)
+             er et forsøg på at udskyde selve fil-hentningen til udfoldningen rent faktisk
+             klikkes op, så en liste med flere versioner ikke henter alle filerne på én
+             gang — understøttelsen heraf varierer dog en smule mellem browsere. -->
+        <details class="detail-toggle detail-toggle-block">
+            <summary><?= h(t('doc.view')) ?></summary>
+            <div class="detail-toggle-content" style="background:transparent; padding:0;">
+                <iframe class="doc-preview-frame" style="height:420px;" loading="lazy" src="view_document.php?version_id=<?= (int) $v['id'] ?>" title="<?= h(t('doc.preview.title')) ?> — <?= h(t('doc.version')) ?> <?= h($v['version_number']) ?>"></iframe>
+            </div>
+        </details>
+    <?php endif; ?>
     <?php
     ob_start();
     if ($v['comment']) { ?><p class="muted">"<?= h($v['comment']) ?>"</p><?php }
@@ -464,7 +472,7 @@ render_header($doc['title']);
         <div class="doc-preview-wrap">
             <h2 style="font-size:15px; margin:0 0 10px;"><?= h(t('doc.preview.title')) ?></h2>
             <?php if ($previewVersion && $previewMime): ?>
-                <iframe class="doc-preview-frame" src="view_document.php?version_id=<?= (int) $previewVersion['id'] ?>" title="<?= h(t('doc.preview.title')) ?>"></iframe>
+                <iframe class="doc-preview-frame" loading="lazy" src="view_document.php?version_id=<?= (int) $previewVersion['id'] ?>" title="<?= h(t('doc.preview.title')) ?>"></iframe>
                 <p class="muted" style="margin-top:8px; font-size:12.5px;"><?= h(t('doc.preview.showing_version', ['version' => $previewVersion['version_number']])) ?></p>
             <?php elseif ($previewVersion): ?>
                 <!-- Eneste sted "Download seneste version"-knappen reelt stadig er nødvendig
