@@ -984,7 +984,7 @@ button:hover { opacity: 0.9; }
 .detail-toggle-content { margin-top: 8px; padding: 10px 12px; background: var(--page-bg); border-radius: 6px; }
 .detail-toggle-content p { margin: 0 0 4px; }
 .detail-toggle-content p:last-child { margin-bottom: 0; }
-.detail-toggle-block { margin-top: 10px; }
+.detail-toggle-block { margin-top: 6px; }
 
 .version-row-compact, .log-row-compact {
     display: flex; justify-content: space-between; align-items: center; gap: 12px;
@@ -995,7 +995,10 @@ button:hover { opacity: 0.9; }
 .version-list-row:last-child { border-bottom: none; }
 .version-row-main { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
-.doc-preview-wrap { margin-top: 18px; }
+/* Komprimeret yderligere (2026-12): hovedet over selve forhåndsvisningen må
+   fylde mindst muligt, så brugeren ser så meget af dokumentet som muligt uden
+   at scrolle — kun document.php's Dokument-fane bruger denne klasse. */
+.doc-preview-wrap { margin-top: 8px; }
 .doc-preview-frame {
     width: 100%; height: 70vh; min-height: 420px; max-height: 900px;
     border: 1px solid var(--border); border-radius: 8px; background: var(--page-bg);

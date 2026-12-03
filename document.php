@@ -382,7 +382,7 @@ render_header($doc['title']);
 <?php endif; ?>
 
 <div class="card">
-    <div class="tabs" style="margin: -20px -24px 16px; padding: 0 24px;">
+    <div class="tabs" style="margin: -20px -24px 10px; padding: 0 24px;">
         <a href="document.php?id=<?= (int) $doc['id'] ?>&tab=dokument" class="tab-link <?= $tab === 'dokument' ? 'tab-link-active' : '' ?>"><?= h(t('doc.tab.document')) ?></a>
         <a href="document.php?id=<?= (int) $doc['id'] ?>&tab=versioner" class="tab-link <?= $tab === 'versioner' ? 'tab-link-active' : '' ?>"><?= h(t('doc.tab.versions')) ?></a>
         <a href="document.php?id=<?= (int) $doc['id'] ?>&tab=log" class="tab-link <?= $tab === 'log' ? 'tab-link-active' : '' ?>"><?= h(t('doc.tab.log')) ?></a>
@@ -392,7 +392,7 @@ render_header($doc['title']);
     </div>
 
     <?php if ($tab === 'dokument'): ?>
-        <div class="doc-header">
+        <div class="doc-header" style="margin-bottom:8px;">
             <div>
                 <h1><?= h($doc['title']) ?><?php if ($doc['is_template']): ?> <span class="template-badge"><?= h(t('doc.template_badge')) ?></span><?php endif; ?></h1>
                 <p class="muted"><?= h($doc['doc_number']) ?> &middot; <?= h(category_label($doc['category'])) ?><?= $doc['iso_clause'] ? ' &middot; ' . h($doc['iso_clause']) : '' ?></p>
@@ -433,13 +433,13 @@ render_header($doc['title']);
                  2026-12, sammen med Lennart) — det er reelt en VISNINGS-handling (alle der
                  kan se dokumentet må klikke den i dag), ikke en redaktør-handling, selvom
                  den tidligere stod i samme knaprække som de rigtige redaktør-handlinger. -->
-            <div class="button-row" style="margin-top:16px;">
+            <div class="button-row" style="margin-top:8px;">
                 <a class="button" href="quality_plan_detail.php?version_id=<?= (int)$versions[0]['id'] ?>"><?= h(t('doc.open_quality_plan')) ?></a>
             </div>
         <?php endif; ?>
 
         <div class="doc-preview-wrap">
-            <h2 style="font-size:15px; margin:0 0 10px;"><?= h(t('doc.preview.title')) ?></h2>
+            <h2 style="font-size:13px; margin:0 0 6px;"><?= h(t('doc.preview.title')) ?></h2>
             <?php if ($previewVersion && $previewMime): ?>
                 <iframe class="doc-preview-frame" loading="lazy" src="view_document.php?version_id=<?= (int) $previewVersion['id'] ?>" title="<?= h(t('doc.preview.title')) ?>"></iframe>
                 <p class="muted" style="margin-top:8px; font-size:12.5px;"><?= h(t('doc.preview.showing_version', ['version' => $previewVersion['version_number']])) ?></p>
