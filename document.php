@@ -68,10 +68,25 @@ $rejectError = ($_GET['error'] ?? '') === 'reason_required';
 $configApprovalError = ($_GET['error'] ?? '') === 'config_approval_restricted';
 $conversionPendingError = ($_GET['error'] ?? '') === 'conversion_pending';
 
+$canApprove = can_approve_documents($user) && (!$doc['is_configuration_item'] || $user['role'] === 'admin');
+$canEdit = can_edit_documents($user);
+$isQualityPlan = $doc['category'] === 'Leverance-kvalitetsplan';
+
 // Hvilken fane er aktiv — samme mønster som meetings.php/organisation.php's
 // ?view=-baserede faner (.tabs/.tab-link/.tab-link-active), bare navngivet "tab" og
-// med "dokument" som standard/ugyldig-værdi-fallback.
-$tab = in_array($_GET['tab'] ?? '', ['versioner', 'log'], true) ? $_GET['tab'] : 'dokument';
+// med "dokument" som standard/ugyldig-værdi-fallback. "Rediger"-fanen (besluttet
+// 2026-12: redaktør-/admin-handlinger samlet væk fra det rene dokumenthoved) kræver
+// $canEdit — forsøger en bruger uden redigerings-ret alligevel at ramme ?tab=rediger
+// direkte via URL'en, falder den bare stille tilbage til "dokument" i stedet for en
+// fejlmeddelelse, så fanens eksistens ikke afsløres.
+$requestedTab = $_GET['tab'] ?? '';
+if (in_array($requestedTab, ['versioner', 'log'], true)) {
+    $tab = $requestedTab;
+} elseif ($requestedTab === 'rediger' && $canEdit) {
+    $tab = 'rediger';
+} else {
+    $tab = 'dokument';
+}
 
 $stmt = $db->prepare('
     SELECT v.*, up.name AS uploaded_by_name, ap.name AS approved_by_name, aa.name AS assigned_approver_name
@@ -129,10 +144,6 @@ $stmt = $db->prepare('
 $stmt->execute([$id]);
 $logEntries = $stmt->fetchAll();
 
-$canApprove = can_approve_documents($user) && (!$doc['is_configuration_item'] || $user['role'] === 'admin');
-$canEdit = can_edit_documents($user);
-$isQualityPlan = $doc['category'] === 'Leverance-kvalitetsplan';
-
 // En "skal" (oprettet uden fil endnu, se upload_version.php's "Jeg har ikke filen klar
 // endnu") har HVERKEN en endelig fil ELLER en kildefil at konvertere — adskilt her fra en
 // version der AFVENTER asynkron PDF-konvertering (har en kildefil, men endnu ikke en
@@ -155,6 +166,7 @@ if ($versions && !$versions[0]['stored_filename'] && $versions[0]['source_stored
 $isCheckedOut = document_is_checked_out($doc);
 $checkedOutByMe = $isCheckedOut && (int) $doc['checked_out_by'] === (int) $user['id'];
 $checkoutBlocksMe = document_checkout_blocks_user($doc, $user);
+$isDraftReadyToSend = $doc['status'] === 'Kladde' && $versions && $versions[0]['status'] === 'Kladde' && $versions[0]['stored_filename'];
 
 $myAcknowledgment = null;
 $ackOverview = null;
@@ -374,31 +386,15 @@ render_header($doc['title']);
         <a href="document.php?id=<?= (int) $doc['id'] ?>&tab=dokument" class="tab-link <?= $tab === 'dokument' ? 'tab-link-active' : '' ?>"><?= h(t('doc.tab.document')) ?></a>
         <a href="document.php?id=<?= (int) $doc['id'] ?>&tab=versioner" class="tab-link <?= $tab === 'versioner' ? 'tab-link-active' : '' ?>"><?= h(t('doc.tab.versions')) ?></a>
         <a href="document.php?id=<?= (int) $doc['id'] ?>&tab=log" class="tab-link <?= $tab === 'log' ? 'tab-link-active' : '' ?>"><?= h(t('doc.tab.log')) ?></a>
+        <?php if ($canEdit): ?>
+            <a href="document.php?id=<?= (int) $doc['id'] ?>&tab=rediger" class="tab-link <?= $tab === 'rediger' ? 'tab-link-active' : '' ?>"><?= h(t('doc.tab.edit')) ?></a>
+        <?php endif; ?>
     </div>
 
     <?php if ($tab === 'dokument'): ?>
         <div class="doc-header">
             <div>
-                <?php if ($user['role'] === 'admin'): ?>
-                    <form method="post" class="inline-grid-form" style="margin-bottom:6px; max-width:620px;">
-                        <?= csrf_field() ?>
-                        <input type="hidden" name="action" value="rename">
-                        <label style="margin-bottom:0;">
-                            <input type="text" name="title" value="<?= h($doc['title']) ?>" style="font-size:20px; font-weight:600; padding:6px 10px;">
-                        </label>
-                        <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; font-weight:400; margin:0;">
-                            <input type="checkbox" name="is_template" value="1" style="width:auto;" <?= $doc['is_template'] ? 'checked' : '' ?>>
-                            <?= h(t('doc.field.is_template')) ?>
-                        </label>
-                        <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; font-weight:400; margin:0;">
-                            <input type="checkbox" name="requires_acknowledgment" value="1" style="width:auto;" <?= $doc['requires_acknowledgment'] ? 'checked' : '' ?>>
-                            <?= h(t('doc.field.requires_acknowledgment')) ?>
-                        </label>
-                        <button type="submit" class="button-small button-secondary" style="align-self:center;"><?= h(t('doc.rename_save')) ?></button>
-                    </form>
-                <?php else: ?>
-                    <h1><?= h($doc['title']) ?><?php if ($doc['is_template']): ?> <span class="template-badge"><?= h(t('doc.template_badge')) ?></span><?php endif; ?></h1>
-                <?php endif; ?>
+                <h1><?= h($doc['title']) ?><?php if ($doc['is_template']): ?> <span class="template-badge"><?= h(t('doc.template_badge')) ?></span><?php endif; ?></h1>
                 <p class="muted"><?= h($doc['doc_number']) ?> &middot; <?= h(category_label($doc['category'])) ?><?= $doc['iso_clause'] ? ' &middot; ' . h($doc['iso_clause']) : '' ?></p>
             </div>
             <span style="display:flex; align-items:center; gap:6px;">
@@ -432,42 +428,15 @@ render_header($doc['title']);
             </div>
         </details>
 
-        <?php if ($isSkeleton): ?>
-            <div style="border:1.5px dashed #d7a93e; border-radius:8px; padding:18px; margin:16px 0; background:#fffaf0; display:flex; flex-direction:column; align-items:center; gap:8px; text-align:center;">
-                <p style="margin:0; font-size:13.5px; color:#8a6a1e;"><?= h(t('doc.skeleton.no_file')) ?></p>
-                <?php if ($canEdit): ?>
-                    <a class="button" href="send_for_approval.php?id=<?= (int)$doc['id'] ?>"><?= h(t('doc.skeleton.attach_file')) ?></a>
-                <?php endif; ?>
+        <?php if ($isQualityPlan && $versions): ?>
+            <!-- "Åbn kvalitetsplan" er bevidst IKKE flyttet til Rediger-fanen (besluttet
+                 2026-12, sammen med Lennart) — det er reelt en VISNINGS-handling (alle der
+                 kan se dokumentet må klikke den i dag), ikke en redaktør-handling, selvom
+                 den tidligere stod i samme knaprække som de rigtige redaktør-handlinger. -->
+            <div class="button-row" style="margin-top:16px;">
+                <a class="button" href="quality_plan_detail.php?version_id=<?= (int)$versions[0]['id'] ?>"><?= h(t('doc.open_quality_plan')) ?></a>
             </div>
         <?php endif; ?>
-        <div class="button-row" style="margin-top:16px;">
-            <?php if ($isQualityPlan && $versions): ?>
-                <a class="button" href="quality_plan_detail.php?version_id=<?= (int)$versions[0]['id'] ?>"><?= h(t('doc.open_quality_plan')) ?></a>
-            <?php endif; ?>
-            <?php $isDraftReadyToSend = $doc['status'] === 'Kladde' && $versions && $versions[0]['status'] === 'Kladde' && $versions[0]['stored_filename']; ?>
-            <?php if ($canEdit && $isDraftReadyToSend && !$isSkeleton): ?>
-                <a class="button" href="send_for_approval.php?id=<?= (int)$doc['id'] ?>"><?= h(t('sendforapproval.action')) ?></a>
-            <?php endif; ?>
-            <?php if ($canEdit && !$checkoutBlocksMe): ?>
-                <a class="button button-secondary" href="<?= $isQualityPlan ? 'new_quality_plan.php' : 'upload_version.php' ?>?document_id=<?= (int)$doc['id'] ?>"><?= h(t('doc.upload_new_version')) ?></a>
-            <?php endif; ?>
-            <?php if ($canEdit && !$isCheckedOut): ?>
-                <form method="post" action="checkout_document.php" class="inline-form">
-        <?= csrf_field() ?>
-                    <input type="hidden" name="document_id" value="<?= (int)$doc['id'] ?>">
-                    <button type="submit" class="button button-secondary"><?= h(t('doc.checkout.reserve')) ?></button>
-                </form>
-            <?php endif; ?>
-            <?php if ($user['role'] === 'admin'): ?>
-                <form method="post" action="delete_document.php" class="inline-form"
-                      onsubmit="return confirm('<?= h(t('doc.delete_confirm')) ?>
-');">
-        <?= csrf_field() ?>
-                    <input type="hidden" name="document_id" value="<?= (int)$doc['id'] ?>">
-                    <button type="submit" class="button-secondary button-danger"><?= h(t('doc.delete')) ?></button>
-                </form>
-            <?php endif; ?>
-        </div>
 
         <div class="doc-preview-wrap">
             <h2 style="font-size:15px; margin:0 0 10px;"><?= h(t('doc.preview.title')) ?></h2>
@@ -514,7 +483,7 @@ render_header($doc['title']);
             <?php endif; ?>
         <?php endif; ?>
 
-    <?php else: ?>
+    <?php elseif ($tab === 'log'): ?>
         <?php if (!$logEntries): ?>
             <p class="muted"><?= h(t('doc.no_log')) ?></p>
         <?php else: ?>
@@ -539,6 +508,73 @@ render_header($doc['title']);
                 </details>
             <?php endif; ?>
         <?php endif; ?>
+
+    <?php elseif ($tab === 'rediger' && $canEdit): ?>
+        <!-- Besluttet 2026-12 (sammen med Lennart, efter at Dokument-fanen blev oplevet
+             som rodet): alt redaktør-/admin-handling samlet her, væk fra det rene
+             dokumenthoved. Helt skjult for brugere uden redigerings-ret — både selve
+             fanebjælke-linket OG denne gren er gatet på $canEdit (se $tab-beregningen
+             foroven, der falder stille tilbage til "dokument" for en direkte URL uden
+             retten). -->
+        <?php if ($user['role'] === 'admin'): ?>
+            <div class="form-section">
+                <p class="form-section-label"><?= h(t('doc.edit.properties_heading')) ?></p>
+                <form method="post" class="inline-grid-form" style="max-width:620px;">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="rename">
+                    <label style="margin-bottom:0;">
+                        <?= h(t('doc.field.title_label')) ?>
+                        <input type="text" name="title" value="<?= h($doc['title']) ?>" style="font-size:14px; padding:9px 11px;">
+                    </label>
+                    <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; font-weight:400; margin:0;">
+                        <input type="checkbox" name="is_template" value="1" style="width:auto;" <?= $doc['is_template'] ? 'checked' : '' ?>>
+                        <?= h(t('doc.field.is_template')) ?>
+                    </label>
+                    <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; font-weight:400; margin:0;">
+                        <input type="checkbox" name="requires_acknowledgment" value="1" style="width:auto;" <?= $doc['requires_acknowledgment'] ? 'checked' : '' ?>>
+                        <?= h(t('doc.field.requires_acknowledgment')) ?>
+                    </label>
+                    <button type="submit" class="button-small button-secondary" style="align-self:center;"><?= h(t('doc.rename_save')) ?></button>
+                </form>
+            </div>
+        <?php endif; ?>
+
+        <?php if ($isSkeleton): ?>
+            <div class="form-section">
+                <div style="border:1.5px dashed #d7a93e; border-radius:8px; padding:18px; display:flex; flex-direction:column; align-items:center; gap:8px; text-align:center; background:#fffaf0;">
+                    <p style="margin:0; font-size:13.5px; color:#8a6a1e;"><?= h(t('doc.skeleton.no_file')) ?></p>
+                    <a class="button" href="send_for_approval.php?id=<?= (int)$doc['id'] ?>"><?= h(t('doc.skeleton.attach_file')) ?></a>
+                </div>
+            </div>
+        <?php endif; ?>
+
+        <div class="form-section">
+            <p class="form-section-label"><?= h(t('doc.edit.actions_heading')) ?></p>
+            <div class="button-row">
+                <?php if ($isDraftReadyToSend && !$isSkeleton): ?>
+                    <a class="button" href="send_for_approval.php?id=<?= (int)$doc['id'] ?>"><?= h(t('sendforapproval.action')) ?></a>
+                <?php endif; ?>
+                <?php if (!$checkoutBlocksMe): ?>
+                    <a class="button button-secondary" href="<?= $isQualityPlan ? 'new_quality_plan.php' : 'upload_version.php' ?>?document_id=<?= (int)$doc['id'] ?>"><?= h(t('doc.upload_new_version')) ?></a>
+                <?php endif; ?>
+                <?php if (!$isCheckedOut): ?>
+                    <form method="post" action="checkout_document.php" class="inline-form">
+            <?= csrf_field() ?>
+                        <input type="hidden" name="document_id" value="<?= (int)$doc['id'] ?>">
+                        <button type="submit" class="button button-secondary"><?= h(t('doc.checkout.reserve')) ?></button>
+                    </form>
+                <?php endif; ?>
+                <?php if ($user['role'] === 'admin'): ?>
+                    <form method="post" action="delete_document.php" class="inline-form"
+                          onsubmit="return confirm('<?= h(t('doc.delete_confirm')) ?>
+');">
+            <?= csrf_field() ?>
+                        <input type="hidden" name="document_id" value="<?= (int)$doc['id'] ?>">
+                        <button type="submit" class="button-secondary button-danger"><?= h(t('doc.delete')) ?></button>
+                    </form>
+                <?php endif; ?>
+            </div>
+        </div>
     <?php endif; ?>
 </div>
 

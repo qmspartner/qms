@@ -218,6 +218,7 @@ render_header(t('help.title'));
             </div>
             <p style="margin:0 0 8px;"><?= h(t('help.documents.visibility')) ?></p>
             <p style="margin:0 0 8px;"><?= h(t('help.documents.tabs_and_preview')) ?></p>
+            <p style="margin:0 0 8px;"><?= h(t('help.documents.edit_tab')) ?></p>
             <p style="margin:0 0 8px;"><?= h(t('help.documents.search')) ?></p>
             <p style="margin:0 0 8px;"><?= h(t('help.documents.export')) ?></p>
             <p style="margin:0 0 8px;"><?= h(t('help.documents.step1')) ?></p>
