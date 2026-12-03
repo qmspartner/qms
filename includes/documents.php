@@ -205,6 +205,42 @@ function stream_file_download(string $path, string $originalFilename): void {
 }
 
 /**
+ * Indlejret forhåndsvisning (besluttet 2026-12, "Excel-faner"-redesign af
+ * document.php): afgør om en lagret fil overhovedet kan vises direkte i browseren
+ * (en <iframe> på dokumentsiden), og med hvilken MIME-type — i modsætning til
+ * stream_file_download(), som altid tvinger en download ("Content-Disposition:
+ * attachment"), uanset filtype. Kun de filtyper systemet selv kan producere som
+ * FÆRDIG fil understøttes (pdf fra konvertering/direkte upload, jpg/png som
+ * allerede-færdig-form, se document_process_uploaded_file()) — en ældre importeret
+ * docx/xlsx, der aldrig er blevet konverteret, kan (endnu) ikke forhåndsvises, kun
+ * downloades. Returnerer null for enhver anden/ukendt filtype.
+ */
+function previewable_mime_type(string $storedFilename): ?string {
+    $extension = strtolower(pathinfo($storedFilename, PATHINFO_EXTENSION));
+    $map = [
+        'pdf' => 'application/pdf',
+        'jpg' => 'image/jpeg',
+        'jpeg' => 'image/jpeg',
+        'png' => 'image/png',
+    ];
+    return $map[$extension] ?? null;
+}
+
+/**
+ * Sender en fil til browseren til INDLEJRET visning (en <iframe>/<img>), ikke som
+ * download — "Content-Disposition: inline" i stedet for "attachment", og den rigtige
+ * MIME-type i stedet for "application/octet-stream" (ellers insisterer browseren på
+ * at downloade filen i stedet for at vise den). Se view_document.php.
+ */
+function stream_file_inline(string $path, string $mimeType): void {
+    header('Content-Type: ' . $mimeType);
+    header('Content-Disposition: inline');
+    header('Content-Length: ' . filesize($path));
+    readfile($path);
+    exit;
+}
+
+/**
  * "PDF-ved-godkendelse" (besluttet 2026-12-01, efter at hostingudbyderen fik installeret
  * en headless LibreOffice): behandler en allerede uploadet, midlertidig fil
  * ($_FILES['...']-arrayet, allerede valideret af kaldestedet for UPLOAD_ERR_OK og

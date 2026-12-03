@@ -219,6 +219,26 @@ return [
     'doc.no_versions' => 'Ingen versioner uploadet endnu.',
     'doc.no_log' => 'Ingen hændelser registreret endnu.',
 
+    // "Excel-faner"-redesign af dokumentsiden (besluttet 2026-12, mock-up godkendt på
+    // Design-canvas): hoved/versionshistorik/aktivitetslog som tre faner i stedet for tre
+    // stablede kort, med kompakt indhold som udgangspunkt og udvid-affordances (se
+    // document.php og css/style.css's .detail-toggle).
+    'doc.tab.document' => 'Dokument',
+    'doc.tab.versions' => 'Versionshistorik',
+    'doc.tab.log' => 'Aktivitetslog',
+    'doc.show_more_details' => 'Vis flere detaljer',
+    'doc.show_details' => 'Vis detaljer',
+    'doc.show_older_versions' => 'Vis {count} ældre {word}',
+    'doc.version_word_singular' => 'version',
+    'doc.version_word_plural' => 'versioner',
+    'doc.show_older_log' => 'Vis {count} ældre {word}',
+    'doc.log_word_singular' => 'hændelse',
+    'doc.log_word_plural' => 'hændelser',
+    'doc.preview.title' => 'Dokumentvisning',
+    'doc.preview.showing_version' => 'Viser version {version}.',
+    'doc.preview.unsupported_type' => 'Forhåndsvisning er ikke understøttet for denne filtype — brug Download i stedet.',
+    'doc.preview.none' => 'Der er endnu ingen fil at vise.',
+
     'doc.acknowledge.title' => 'Kvittering for læsning',
     'doc.acknowledge.intro' => 'Dette dokument kræver, at du bekræfter at have læst og forstået den gældende version.',
     'doc.acknowledge.button' => 'Jeg har læst og forstået dette dokument',
@@ -573,6 +593,7 @@ return [
 
     'help.section.documents' => 'Sådan fungerer dokumentgodkendelse',
     'help.documents.visibility' => 'Almindelige brugere ser kun dokumenter med status "Godkendt" — kladder, dokumenter til godkendelse og udgåede dokumenter vises ikke i dokumentlisten, kan ikke åbnes direkte, og kan ikke downloades. Det gælder også, når et dokument vælges som reference på en revision eller en sag. Redaktør, Godkender og Administrator ser alle statusser.',
+    'help.documents.tabs_and_preview' => 'Dokumentsiden er delt i tre faner: "Dokument" (hoved, detaljer og selve filen vist direkte på siden), "Versionshistorik" og "Aktivitetslog". Versionshistorik og Aktivitetslog viser som udgangspunkt kun de seneste rækker — "Vis flere detaljer"/"Vis detaljer" og "Vis X ældre..." folder resten ud. Forhåndsvisningen i Dokument-fanen viser den godkendte version, hvis der er én, ellers den seneste uploadede; den virker i dag kun for pdf/jpg/png-filer — brug Download for andre filtyper.',
     'help.documents.search' => 'Søgefeltet på dokumentoversigten opdaterer listen automatisk, et kort øjeblik efter du er stoppet med at skrive — du behøver ikke trykke "Søg" eller Enter. Søgningen slår op direkte i databasen (ikke kun i det, der allerede vises), så den virker lige godt uanset hvor mange dokumenter registret vokser til. Søgeordet vises stadig som et fjernbart filter-chip og indgår i sidens adresse, så et søgeresultat kan deles eller gemmes som bogmærke.',
     'help.documents.export' => '"Eksportér CSV" lige over tabellen lader dig vælge mellem at eksportere hele dokumentlisten eller kun den aktuelt filtrerede/søgte liste, du ser på skærmen. Eksporten viser altid kun de dokumenter, du selv har adgang til at se — den samme synlighedsregel som resten af dokumentoversigten.',
     'help.documents.step1' => 'En Redaktør eller Administrator uploader en ny version og vælger en Godkender.',

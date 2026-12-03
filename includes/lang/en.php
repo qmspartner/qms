@@ -219,6 +219,26 @@ return [
     'doc.no_versions' => 'No versions uploaded yet.',
     'doc.no_log' => 'No events recorded yet.',
 
+    // "Excel tabs" redesign of the document page (decided 2026-12, mock-up approved on
+    // the Design canvas): header/version history/activity log as three tabs instead of
+    // three stacked cards, compact by default with expand affordances (see document.php
+    // and css/style.css's .detail-toggle).
+    'doc.tab.document' => 'Document',
+    'doc.tab.versions' => 'Version history',
+    'doc.tab.log' => 'Activity log',
+    'doc.show_more_details' => 'Show more details',
+    'doc.show_details' => 'Show details',
+    'doc.show_older_versions' => 'Show {count} older {word}',
+    'doc.version_word_singular' => 'version',
+    'doc.version_word_plural' => 'versions',
+    'doc.show_older_log' => 'Show {count} older {word}',
+    'doc.log_word_singular' => 'event',
+    'doc.log_word_plural' => 'events',
+    'doc.preview.title' => 'Document preview',
+    'doc.preview.showing_version' => 'Showing version {version}.',
+    'doc.preview.unsupported_type' => 'Preview isn\'t supported for this file type — use Download instead.',
+    'doc.preview.none' => 'There is no file to show yet.',
+
     'doc.acknowledge.title' => 'Read acknowledgment',
     'doc.acknowledge.intro' => 'This document requires you to confirm that you have read and understood the current version.',
     'doc.acknowledge.button' => 'I have read and understood this document',
@@ -573,6 +593,7 @@ return [
 
     'help.section.documents' => 'How document approval works',
     'help.documents.visibility' => 'Regular users only see documents with "Approved" status — drafts, documents awaiting approval and retired documents are not shown in the document list, cannot be opened directly, and cannot be downloaded. This also applies when a document is selected as a reference on an audit or a case. Editors, Approvers and Administrators see all statuses.',
+    'help.documents.tabs_and_preview' => 'The document page is split into three tabs: "Document" (header, details and the file itself shown directly on the page), "Version history" and "Activity log". Version history and Activity log only show the latest rows by default — "Show more details"/"Show details" and "Show X older…" expand the rest. The preview on the Document tab shows the approved version if there is one, otherwise the latest uploaded one; it currently only works for pdf/jpg/png files — use Download for other file types.',
     'help.documents.search' => 'The search box on the document overview updates the list automatically, shortly after you stop typing — there is no need to press "Search" or Enter. The search runs directly against the database (not just what is already shown), so it stays fast no matter how large the register grows. The search term still shows as a removable filter chip and is part of the page address, so a search result can be shared or bookmarked.',
     'help.documents.export' => '"Export CSV" just above the table lets you choose between exporting the entire document list or only the currently filtered/searched list you see on screen. The export always only includes the documents you are allowed to see — the same visibility rule as the rest of the document overview.',
     'help.documents.step1' => 'An Editor or Administrator uploads a new version and chooses an Approver.',

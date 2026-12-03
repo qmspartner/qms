@@ -965,3 +965,38 @@ button:hover { opacity: 0.9; }
 }
 .upload-overlay-card p { margin: 0; color: var(--text); font-size: 14px; line-height: 1.5; }
 @keyframes upload-overlay-spin { to { transform: rotate(360deg); } }
+
+/* document.php's "Excel-faner" (besluttet 2026-12, mock-up godkendt på canvas):
+   hoved/versionshistorik/aktivitetslog som tre faner frem for tre stablede kort,
+   med indhold der som udgangspunkt er kompakt og kan udvides — se dokumentsidens
+   egen kode for hvordan .tabs/.tab-link (allerede brugt af meetings.php/
+   organisation.php) genbruges til selve faneskiftet, og .detail-toggle (en
+   <details>, ingen JS nødvendig) til "vis flere detaljer"/"vis ældre
+   versioner/hændelser"-affordances. */
+.detail-toggle summary {
+    cursor: pointer; list-style: none;
+    color: var(--accent); font-size: 12.5px; font-weight: 600;
+    display: inline-block; margin-top: 6px;
+}
+.detail-toggle summary::-webkit-details-marker { display: none; }
+.detail-toggle summary::marker { content: ''; }
+.detail-toggle summary:hover { text-decoration: underline; }
+.detail-toggle-content { margin-top: 8px; padding: 10px 12px; background: var(--page-bg); border-radius: 6px; }
+.detail-toggle-content p { margin: 0 0 4px; }
+.detail-toggle-content p:last-child { margin-bottom: 0; }
+.detail-toggle-block { margin-top: 10px; }
+
+.version-row-compact, .log-row-compact {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    flex-wrap: wrap;
+}
+.version-row-compact + .detail-toggle, .log-row-compact + .detail-toggle { display: block; }
+.version-list-row { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.version-list-row:last-child { border-bottom: none; }
+.version-row-main { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+.doc-preview-wrap { margin-top: 18px; }
+.doc-preview-frame {
+    width: 100%; height: 70vh; min-height: 420px; max-height: 900px;
+    border: 1px solid var(--border); border-radius: 8px; background: var(--page-bg);
+}
