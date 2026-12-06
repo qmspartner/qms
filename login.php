@@ -7,7 +7,7 @@ if (current_user()) {
     exit;
 }
 
-$error = '';
+$error = ($_GET['msg'] ?? '') === 'org_deactivated' ? t('login.error.org_deactivated') : '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
     $email = trim($_POST['email'] ?? '');

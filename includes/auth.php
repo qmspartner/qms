@@ -5,10 +5,34 @@ function current_user(): ?array {
     return $_SESSION['user'] ?? null;
 }
 
+// En deaktiveret organisation (se includes/platform.php) skal træde i kraft
+// med det samme, ikke først ved næste login — derfor et rigtigt DB-opslag
+// her i stedet for et felt gemt på selve sessionen, som ellers ville blive
+// ved med at sige "aktiv" resten af en allerede-indlogget brugers session.
+// Cachet pr. forespørgsel (static), så flere require_login()-kald i samme
+// sideindlæsning ikke slår op flere gange.
+function organization_is_active(int $organizationId): bool {
+    static $cache = [];
+    if (!array_key_exists($organizationId, $cache)) {
+        $db = get_db();
+        $stmt = $db->prepare('SELECT active FROM organizations WHERE id = ?');
+        $stmt->execute([$organizationId]);
+        $row = $stmt->fetch();
+        $cache[$organizationId] = $row ? (bool) $row['active'] : false;
+    }
+    return $cache[$organizationId];
+}
+
 function require_login(): array {
     $user = current_user();
     if (!$user) {
         header('Location: login.php');
+        exit;
+    }
+    if (!organization_is_active((int) $user['organization_id'])) {
+        session_unset();
+        session_destroy();
+        header('Location: login.php?msg=org_deactivated');
         exit;
     }
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -94,7 +118,7 @@ function attempt_login(string $email, string $password): bool {
 
     $db = get_db();
     $stmt = $db->prepare('
-        SELECT u.*, o.name AS organization_name
+        SELECT u.*, o.name AS organization_name, o.active AS organization_active
         FROM users u
         JOIN organizations o ON o.id = u.organization_id
         WHERE u.email = ? AND u.active = 1
@@ -102,7 +126,11 @@ function attempt_login(string $email, string $password): bool {
     $stmt->execute([$email]);
     $user = $stmt->fetch();
 
-    if ($user && password_verify($password, $user['password_hash'])) {
+    // Bevidst IKKE en separat fejlbesked for "organisationen er deaktiveret" her
+    // (modsat require_login() nedenfor, hvor en allerede logget ind bruger trygt
+    // kan få at vide hvorfor) — samme princip som forgot_password.php: et login-
+    // forsøg må ikke kunne bruges til at afsløre om en konto/organisation findes.
+    if ($user && !empty($user['organization_active']) && password_verify($password, $user['password_hash'])) {
         clear_login_attempts($email, $ip);
         // Session-fixation: udsted et nyt sessions-id ved login, så et id kendt/sat
         // før login (fx via en delt computer eller et manipuleret link) ikke kan
