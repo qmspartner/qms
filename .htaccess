@@ -1,0 +1,12 @@
+# Branded subdomæne (besluttet 2026-12-06, se CLAUDE.md/memory): systemet flyttes fra
+# qmspartner.dk/qms/ til sit eget underdomæne, app.qmspartner.dk. cPanel-opsætningen peger
+# det nye underdomæne på PRÆCIS samme mappe som i dag (public_html/qms/) — der flyttes ingen
+# filer, og denne .htaccess ligger derfor i selve den mappe begge domæner deler.
+#
+# Denne regel sikrer at det gamle link (qmspartner.dk/qms/... eller www.qmspartner.dk/qms/...)
+# automatisk sender videre til det nye (app.qmspartner.dk/...), så eksisterende bogmærker og
+# links i allerede-sendte e-mails/notifikationer stadig virker. Besøg via det nye underdomæne
+# rammer ikke betingelsen nedenfor og fortsætter uændret til PHP-filerne.
+RewriteEngine On
+RewriteCond %{HTTP_HOST} ^(www\.)?qmspartner\.dk$ [NC]
+RewriteRule ^(.*)$ https://app.qmspartner.dk/$1 [R=301,L]

@@ -41,7 +41,14 @@ define('MAX_FILE_SIZE', 10 * 1024 * 1024);
 // i includes/documents.php). Sæt til null/udkommentér for at slå automatisk
 // konvertering fra — brugeren skal da selv gemme filen som PDF og uploade den i stedet.
 define('LIBREOFFICE_BIN', '/sti/til/soffice');
-define('MAIL_FROM', 'noreply@dit-domæne.dk'); define('SITE_URL', 'https://dit-domæne.dk/qms');
+
+// SITE_URL bruges i e-mail-notifikationer (includes/notifications.php) til at bygge
+// klikbare links tilbage til systemet. Kører systemet på sit eget underdomæne (anbefalet,
+// se .htaccess i denne mappe og CLAUDE.md/memory om "branded subdomæne"), skal den IKKE
+// have en /qms-sti efter domænet — underdomænets dokumentrod ER selve denne mappe.
+// Eksempel: 'https://app.dit-domæne.dk'. Kører systemet stadig i en undermappe af
+// hoveddomænet, medtag stien: 'https://dit-domæne.dk/qms'.
+define('MAIL_FROM', 'noreply@dit-domæne.dk'); define('SITE_URL', 'https://app.dit-domæne.dk');
 date_default_timezone_set('Europe/Copenhagen');
 
 // Antal dage før udløb en kvalifikation/kompetence regnes som "udløber snart" (samme
