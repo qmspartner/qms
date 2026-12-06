@@ -63,7 +63,7 @@ if (!in_array($ext, ALLOWED_EXTENSIONS, true)) {
     exit;
 }
 
-$storedName = bin2hex(random_bytes(16)) . '.' . $ext;
+$storedName = generate_stored_filename($user['organization_id'], $ext);
 if (!move_uploaded_file($file['tmp_name'], UPLOAD_DIR . $storedName)) {
     header('Location: ' . $redirect . '&fai_error=save_failed');
     exit;

@@ -173,7 +173,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action_item_action'])
                 if (!in_array($ext, ALLOWED_EXTENSIONS, true)) {
                     $error = t('newcase.error.bad_type', ['file' => $file['name'], 'types' => implode(', ', ALLOWED_EXTENSIONS)]);
                 } else {
-                    $storedName = bin2hex(random_bytes(16)) . '.' . $ext;
+                    $storedName = generate_stored_filename($user['organization_id'], $ext);
                     if (move_uploaded_file($file['tmp_name'], UPLOAD_DIR . $storedName)) {
                         // Ét bevis ad gangen — et nyt upload erstatter det forrige
                         // (både databaserækken og selve filen på disk).

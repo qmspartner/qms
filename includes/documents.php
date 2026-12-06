@@ -261,7 +261,7 @@ function stream_file_inline(string $path, string $mimeType): void {
  * ('ok' => false) er alle midlertidigt gemte filer allerede ryddet op af denne funktion —
  * kaldestedet skal blot vise $result['error'] til brugeren.
  */
-function document_process_uploaded_file(array $file): array {
+function document_process_uploaded_file(array $file, int $organizationId): array {
     $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
     $originalFilename = $file['name'];
 
@@ -269,7 +269,7 @@ function document_process_uploaded_file(array $file): array {
         return ['ok' => false, 'error' => t('upload.error.bad_type') . ' ' . implode(', ', ALLOWED_EXTENSIONS)];
     }
 
-    $storedName = bin2hex(random_bytes(16)) . '.' . $ext;
+    $storedName = generate_stored_filename($organizationId, $ext);
     if (!move_uploaded_file($file['tmp_name'], UPLOAD_DIR . $storedName)) {
         return ['ok' => false, 'error' => t('upload.error.save_failed')];
     }

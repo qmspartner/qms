@@ -66,7 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             continue;
         }
 
-        $storedName = bin2hex(random_bytes(16)) . '.' . $ext;
+        $storedName = generate_stored_filename($user['organization_id'], $ext);
         if (!move_uploaded_file($files['tmp_name'][$i], UPLOAD_DIR . $storedName)) {
             $skipped[] = ['filename' => $displayName, 'reason' => t('bulkimport.error.save_failed')];
             continue;

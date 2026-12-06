@@ -110,7 +110,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         foreach ($filesToSave as $file) {
             $ext = strtolower(pathinfo($file['original_name'], PATHINFO_EXTENSION));
-            $storedName = bin2hex(random_bytes(16)) . '.' . $ext;
+            $storedName = generate_stored_filename($user['organization_id'], $ext);
             if (move_uploaded_file($file['tmp_name'], UPLOAD_DIR . $storedName)) {
                 $stmt = $db->prepare('
                     INSERT INTO case_attachments (organization_id, case_id, stored_filename, original_filename, uploaded_by)

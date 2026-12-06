@@ -96,7 +96,48 @@ der leveres en zip, ikke bagefter.
 ## Arkitektur
 
 - **Multi-tenant:** stort set hver tabel/forespørgsel er scopet af
-  `organization_id`. Glem ikke dette filter i nye queries.
+  `organization_id`. Glem ikke dette filter i nye queries. En fuld gennemgang
+  (2026-12-06, "som en arkitekt") af alle id-baserede opslag, alle
+  download-/slet-endpoints og de nyeste moduler fandt ingen steder, hvor én
+  organisations data kan tilgås af en anden — det gennemgående mønster er at
+  et id valideres mod `organization_id` ÉN gang tidligt i scriptet, hvorefter
+  det genbruges resten af requesten uden at gentage filteret (ikke en genvej,
+  et bevidst, konsekvent fulgt mønster).
+- **Filopbevaring pr. organisation** (besluttet 2026-12-06): uploadede filer
+  lå tidligere ALLE fladt i samme `uploads/`-mappe, adskilt udelukkende af
+  applikationens egne `organization_id`-tjek og et ugætteligt, tilfældigt
+  filnavn — intet i selve filsystemet forhindrede sammenblanding. Nu bages
+  organisations-id'et ind i selve den gemte sti via
+  `generate_stored_filename($organizationId, $extension)`
+  (`includes/functions.php`): et nyt filnavn bliver fx `"5/ab12....pdf"` i
+  stedet for bare `"ab12....pdf"`, og funktionen opretter organisationens
+  undermappe (`uploads/5/`) hvis den ikke findes. Dette er den ENESTE
+  ændring — alle eksisterende læse-/slette-steder (mønstret
+  `UPLOAD_DIR . $x['stored_filename']`, over 40 steder i kodebasen) er
+  UÆNDREDE og fortsætter med at virke præcis som før, både for nye filer og
+  for filer der stadig ligger i den gamle, flade struktur fra før denne dato
+  (deres `stored_filename` har intet `/` i sig). Der er bevidst IKKE kørt
+  nogen engangsmigrering af gamle filer ind i undermapper — det er ikke
+  nødvendigt for selve sikkerhedsgevinsten (den gælder fra nu og fremefter)
+  og kan tages som et separat, lavrisiko oprydningspunkt senere, hvis det
+  bliver relevant. `find_orphaned_uploads.php` er opdateret til at gennemgå
+  begge strukturer (ren-tal-undermapper som organisations-mapper, alt andet
+  som uidentificeret og urørt).
+- **Platform-administration** (`includes/platform.php`, besluttet
+  2026-12-06): et helt separat lag OVEN PÅ organisations-/brugermodellen,
+  til at oprette og (de)aktivere kundeorganisationer — IKKE en del af den
+  almindelige rolle-/rettighedsmodel (en platform-administrator er ikke en
+  bruger i nogen organisation og har ingen adgang til kundedata, kun til
+  organisationernes metadata: navn, oprettelsesdato, antal brugere,
+  aktiv/deaktiveret-status). Egen tabel (`platform_admins`), egen
+  session-nøgle (`$_SESSION['platform_admin']`, adskilt fra det almindelige
+  `$_SESSION['user']`), eget login (`platform_login.php`), bootstrappet én
+  gang via `platform_setup.php` (samme selvlåsende mønster som `setup.php`).
+  `organizations.active` (migration `024_platform_provisionering.sql`)
+  håndhæves to steder: `attempt_login()` afviser login for en deaktiveret
+  organisation (uden at afsløre hvorfor), og `require_login()` logger en
+  allerede indlogget bruger øjeblikkeligt ud via `organization_is_active()`,
+  hvis organisationen deaktiveres midt i en session.
 - **Rettighedsmodel** (`includes/auth.php`, `includes/functions.php`):
   - Roller: `admin` (fuld adgang), `editor` (redaktør), `approver`
     (godkender), `user` (almindelig bruger), `ledelse` (Ledelse — kun

@@ -59,25 +59,45 @@ foreach ($sources as $source) {
 echo "\nI alt " . count($inUse) . " unikke filnavne i brug på tværs af systemet.\n";
 echo str_repeat('-', 60) . "\n";
 
+// Organisation-pr.-mappe filopbevaring (besluttet 2026-12-06, se CLAUDE.md/memory):
+// nye filer lander i en undermappe navngivet efter organisations-id'et (fx "5/ab12....pdf"),
+// mens filer uploadet FØR denne ændring stadig ligger fladt direkte i uploads/ — begge dele
+// gennemgås her, så scriptet fortsat finder forældreløse filer begge steder. En undermappe
+// der IKKE er et rent tal er ikke en organisations-mappe og springes stadig over (ukendt
+// oprindelse — rør den ikke, før du selv har kigget nærmere på den).
 $diskFiles = [];
-$subdirs = [];
+$unknownSubdirs = [];
 foreach (scandir(UPLOAD_DIR) as $entry) {
     if ($entry === '.' || $entry === '..') {
         continue;
     }
     $fullPath = UPLOAD_DIR . $entry;
     if (is_dir($fullPath)) {
-        $subdirs[] = $entry;
+        if (!ctype_digit($entry)) {
+            $unknownSubdirs[] = $entry;
+            continue;
+        }
+        foreach (scandir($fullPath) as $subEntry) {
+            if ($subEntry === '.' || $subEntry === '..') {
+                continue;
+            }
+            $subFullPath = $fullPath . '/' . $subEntry;
+            if (is_dir($subFullPath)) {
+                // Uventet — ingen kode opretter en mappe INDE i en organisations-mappe. Spring over.
+                continue;
+            }
+            $diskFiles[$entry . '/' . $subEntry] = filesize($subFullPath);
+        }
         continue;
     }
+    // Gammel, flad fil fra før organisation-pr.-mappe-opdelingen — stadig gyldig og i brug.
     $diskFiles[$entry] = filesize($fullPath);
 }
 
-if ($subdirs) {
-    echo "Bemærk: " . count($subdirs) . " undermappe(r) i uploads/ er sprunget over (ikke tjekket/rørt): "
-        . implode(', ', $subdirs) . "\n";
-    echo "(Ingen af systemets kode opretter undermapper i uploads/ — hvis du ikke selv ved,\n"
-        . " hvad disse er, så lad dem ligge, indtil du har kigget nærmere på dem.)\n\n";
+if ($unknownSubdirs) {
+    echo "Bemærk: " . count($unknownSubdirs) . " undermappe(r) i uploads/ er sprunget over (ikke tjekket/rørt), "
+        . "fordi navnet ikke er et organisations-id (et rent tal): " . implode(', ', $unknownSubdirs) . "\n";
+    echo "(Hvis du ikke selv ved, hvad disse er, så lad dem ligge, indtil du har kigget nærmere på dem.)\n\n";
 }
 
 $totalBytes = array_sum($diskFiles);

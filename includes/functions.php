@@ -28,6 +28,26 @@ function verify_csrf(): void {
     }
 }
 
+// Organisation-pr.-mappe filopbevaring (besluttet 2026-12-06, se CLAUDE.md/memory):
+// indtil nu lå ALLE organisationers uploadede filer side om side i samme flade
+// uploads/-mappe, adskilt udelukkende af applikationens egne organizations_id-tjek
+// (og et ugætteligt, tilfældigt filnavn) - intet i selve filsystemet forhindrede at
+// de blandedes. Fremover bages organisations-id'et ind i den STI der gemmes i
+// *_filename-kolonnerne (fx "42/ab12....pdf" i stedet for bare "ab12....pdf") - det
+// betyder at ALLE eksisterende læse-/slette-steder (mønstret "UPLOAD_DIR . $x['stored_filename']",
+// over 40 steder i kodebasen) fortsætter med at virke helt uændret, både for nye filer
+// OG for filer der allerede lå i den gamle, flade struktur (deres stored_filename har
+// intet "/" i sig, og UPLOAD_DIR . 'gammelt-navn.pdf' peger stadig på nøjagtig samme
+// sted som før) - kun de knap 20 steder der GENERERER et nyt filnavn ved upload er
+// ændret til at kalde denne funktion i stedet for at bygge navnet selv.
+function generate_stored_filename(int $organizationId, string $extension): string {
+    $dir = UPLOAD_DIR . $organizationId;
+    if (!is_dir($dir)) {
+        mkdir($dir, 0775, true);
+    }
+    return $organizationId . '/' . bin2hex(random_bytes(16)) . ($extension !== '' ? '.' . $extension : '');
+}
+
 const DATE_FORMAT_OPTIONS = ['d-m-Y', 'Y-m-d'];
 
 function get_organization_date_format(): string {

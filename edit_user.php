@@ -171,7 +171,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!in_array($ext, ALLOWED_EXTENSIONS, true)) {
                 $error = t('upload.error.bad_type') . ' ' . implode(', ', ALLOWED_EXTENSIONS);
             } else {
-                $storedName = bin2hex(random_bytes(16)) . '.' . $ext;
+                $storedName = generate_stored_filename($user['organization_id'], $ext);
                 if (!move_uploaded_file($file['tmp_name'], UPLOAD_DIR . $storedName)) {
                     $error = t('upload.error.save_failed');
                 } else {

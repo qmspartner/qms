@@ -107,7 +107,7 @@ foreach ($pending as $queueItem) {
     // Samme navngivningsmønster som den tidligere synkrone konvertering (se
     // includes/documents.php's document_process_uploaded_file()): et nyt, tilfældigt
     // filnavn for selve PDF'en, og et pænt visningsnavn afledt af kildefilens eget navn.
-    $pdfStoredName = bin2hex(random_bytes(16)) . '.pdf';
+    $pdfStoredName = generate_stored_filename($organizationId, 'pdf');
     if (!rename($conversion['pdf_path'], UPLOAD_DIR . $pdfStoredName)) {
         $stmt = $db->prepare("UPDATE conversion_queue SET status = 'Fejlet', error_message = ?, finished_at = NOW() WHERE id = ?");
         $stmt->execute(['Kunne ikke omdøbe den konverterede PDF-fil.', $queueId]);

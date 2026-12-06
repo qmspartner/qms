@@ -79,7 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($attachNewFile) {
             // Samme asynkrone Word/Excel → PDF-konvertering som upload_version.php —
             // se document_process_uploaded_file() i includes/documents.php.
-            $result = document_process_uploaded_file($file);
+            $result = document_process_uploaded_file($file, $user['organization_id']);
             if (!$result['ok']) {
                 $error = $result['error'];
                 $fileReady = false;

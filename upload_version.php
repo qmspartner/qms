@@ -182,7 +182,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($useTemplateCopy) {
             $templatePath = UPLOAD_DIR . $currentTemplateDoc['stored_filename'];
             $templateExt = strtolower(pathinfo($currentTemplateDoc['original_filename'], PATHINFO_EXTENSION));
-            $storedName = bin2hex(random_bytes(16)) . ($templateExt !== '' ? '.' . $templateExt : '');
+            $storedName = generate_stored_filename($user['organization_id'], $templateExt);
             $originalFilename = $currentTemplateDoc['original_filename'];
             if (!is_file($templatePath) || !copy($templatePath, UPLOAD_DIR . $storedName)) {
                 $error = t('upload.error.template_file_missing');
@@ -196,7 +196,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // 'needs_conversion' => true for disse. Selve konverteringen sker i stedet
             // asynkront via cron_process_conversions.php (document_queue_conversion()
             // kaldes nedenfor, efter versionen er indsat).
-            $result = document_process_uploaded_file($file);
+            $result = document_process_uploaded_file($file, $user['organization_id']);
             if (!$result['ok']) {
                 $error = $result['error'];
             } else {
