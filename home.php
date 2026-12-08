@@ -186,23 +186,29 @@ if (!$gqar) {
 }
 $outstanding = array_values(array_filter($modules, fn ($m) => $m['attn_value'] > 0));
 
-// Herobanner på forsiden: et foto af virksomheden der samarbejder, med et
-// gitter af afdelingsnavne ovenpå. Boksene er bevidst ikke links endnu (se
-// Claudes hukommelsesfil/aftale med Lennart) — de fleste af disse afdelinger
-// (Salg, Produktion, Økonomi m.fl.) har ingen naturlig 1:1-side i selve QMS-
-// systemet, og skal først have rigtige mål, når det er besluttet hvor de skal
-// føre hen. Navnene er oversatte (home.hero.dept.*), så listen er nem at
-// udvide/ændre uden kodeændring andre steder.
-$heroDepartments = [
-    'home.hero.dept.management',
-    'home.hero.dept.sales',
-    'home.hero.dept.purchasing',
-    'home.hero.dept.production',
-    'home.hero.dept.quality',
-    'home.hero.dept.delivery',
-    'home.hero.dept.service',
-    'home.hero.dept.finance',
-    'home.hero.dept.hr',
+// Forsidens procesdiagram (afløser det tidligere herofoto+knap-gitter, se
+// Claudes hukommelsesfil/aftale med Lennart 2026-12-08): visualiserer ISO
+// 9001's egen procesmodel (ledelsesproces / kerneprocesser / støtteprocesser)
+// i stedet for 9 ens knapper. Hver boks har en §-henvisning til den relevante
+// ISO 9001-klausul — bevidst IKKE kørt gennem t(), da klausulnumre er samme
+// tal uanset sprog. Kvalitetsstyring er bevidst IKKE ét led i kernekæden,
+// men et tværgående bånd under den (se aftale med Lennart) — kvalitet
+// *kontrollerer* kæden, det tilføjer ikke selv værdi som et produktionstrin.
+// Kun de bokse der rent faktisk fører til en side i systemet er links (se
+// samme aftale: resten er virksomhedens egne afdelinger, som QMS-systemet
+// ikke selv styrer, og skal ikke være døde links).
+$coreProcesses = [
+    ['label' => t('home.hero.dept.sales'), 'clause' => '§8.2'],
+    ['label' => t('home.hero.dept.development'), 'clause' => '§8.3'],
+    ['label' => t('home.hero.dept.purchasing'), 'clause' => '§8.4', 'href' => (!$gqar && has_permission($user, 'suppliers')) ? 'suppliers.php' : null],
+    ['label' => t('home.hero.dept.production'), 'clause' => '§8.5'],
+    ['label' => t('home.hero.dept.delivery'), 'clause' => '§8.6'],
+    ['label' => t('home.hero.dept.service'), 'clause' => '§8.5'],
+];
+$supportProcesses = [
+    ['label' => t('home.hero.dept.finance'), 'clause' => '§7.1'],
+    ['label' => t('home.hero.dept.it'), 'clause' => '§7.1'],
+    ['label' => t('home.hero.dept.hr'), 'clause' => '§7.1', 'href' => ($user['role'] === 'admin') ? 'competence.php' : null],
 ];
 
 render_header(t('nav.documents'));
@@ -217,16 +223,65 @@ render_header(t('nav.documents'));
 <div class="page-layout">
 <div>
 
-<div class="home-hero">
-    <img src="css/home-hero.jpg?v=1" alt="" class="home-hero-img">
-    <div class="home-hero-fade"></div>
-    <div class="home-hero-caption">
-        <p><?= h(t('home.hero.caption')) ?></p>
-    </div>
-    <div class="home-hero-panel">
-        <div class="home-hero-grid">
-            <?php foreach ($heroDepartments as $deptKey): ?>
-                <span class="home-hero-dept"><?= h(t($deptKey)) ?></span>
+<div class="process-diagram">
+    <p class="process-lead"><?= h(t('home.hero.caption')) ?></p>
+    <div class="process-frame">
+        <span class="process-tick process-tick-tl"></span>
+        <span class="process-tick process-tick-tr"></span>
+        <span class="process-tick process-tick-bl"></span>
+        <span class="process-tick process-tick-br"></span>
+
+        <p class="process-group-label"><?= h(t('home.hero.label.management')) ?></p>
+        <div class="process-row">
+            <span class="process-node process-node-accent">
+                <span class="process-tag">§5</span>
+                <?= h(t('home.hero.dept.management')) ?>
+            </span>
+        </div>
+        <div class="process-divider"></div>
+
+        <p class="process-group-label"><?= h(t('home.hero.label.core')) ?></p>
+        <div class="process-row process-row-chain">
+            <?php foreach ($coreProcesses as $i => $p): ?>
+                <?php if ($i > 0): ?><span class="process-arrow">&rarr;</span><?php endif; ?>
+                <?php if (!empty($p['href'])): ?>
+                    <a href="<?= h($p['href']) ?>" class="process-node process-node-link">
+                        <span class="process-tag"><?= h($p['clause']) ?></span>
+                        <?= h($p['label']) ?>
+                    </a>
+                <?php else: ?>
+                    <span class="process-node">
+                        <span class="process-tag"><?= h($p['clause']) ?></span>
+                        <?= h($p['label']) ?>
+                    </span>
+                <?php endif; ?>
+            <?php endforeach; ?>
+        </div>
+
+        <div class="process-bridge">
+            <span class="process-bridge-line"></span>
+            <a href="contract_overview.php" class="process-node process-node-accent process-node-link process-node-quality">
+                <span class="process-tag">§9&ndash;10</span>
+                <span class="process-quality-title"><?= h(t('home.hero.quality.title')) ?></span>
+                <span class="process-quality-sub"><?= h(t('home.hero.quality.subtitle')) ?></span>
+            </a>
+        </div>
+
+        <div class="process-divider"></div>
+        <p class="process-group-label"><?= h(t('home.hero.label.support')) ?></p>
+        <div class="process-row">
+            <?php foreach ($supportProcesses as $p): ?>
+                <?php if (!empty($p['href'])): ?>
+                    <a href="<?= h($p['href']) ?>" class="process-node process-node-dashed process-node-link">
+                        <span class="process-tag"><?= h($p['clause']) ?></span>
+                        <?= h($p['label']) ?>
+                    </a>
+                <?php else: ?>
+                    <span class="process-node process-node-dashed">
+                        <span class="process-tag"><?= h($p['clause']) ?></span>
+                        <?= h($p['label']) ?>
+                    </span>
+                <?php endif; ?>
             <?php endforeach; ?>
         </div>
     </div>

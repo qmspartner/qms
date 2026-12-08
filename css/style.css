@@ -715,35 +715,58 @@ button:hover { opacity: 0.9; }
 .outstanding-title { display: block; font-size: 12.5px; font-weight: 600; color: var(--text); }
 .outstanding-sub { display: block; font-size: 11px; color: var(--text-muted); margin-top: 1px; }
 
-/* Herobanner på forsiden: et foto med en hvid udtoning foroven (så det ikke
-   støder mod resten af sidens lyse stil) og et gitter af afdelingsnavne
-   forneden. Boksene er bevidst almindelige <span>, ikke links — se
-   kommentaren i home.php for hvorfor. */
-.home-hero { position: relative; width: 100%; height: 440px; border-radius: 14px; overflow: hidden; margin: 0 0 24px; }
-.home-hero-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.home-hero-fade {
-    position: absolute; inset: 0;
-    background: linear-gradient(180deg, #ffffff 0%, rgba(255,255,255,0.75) 22%, rgba(255,255,255,0.15) 48%, rgba(255,255,255,0) 62%);
+/* Forsidens procesdiagram (afløser det tidligere herofoto+knap-gitter, se
+   home.php for den fulde begrundelse/aftale med Lennart 2026-12-08):
+   ISO 9001's egen procesmodel - ledelsesproces / kerneprocesser (kæde) /
+   kvalitetsstyring som et tværgående bånd under kæden / støtteprocesser -
+   i stedet for ni ensartede, ikke-klikbare knapper på et stockfoto. Rammen
+   med hjørnemærker ("process-tick") er bevidst holdt til dette ene,
+   markante element på siden - resten (opgave-/udestående-kortene) er
+   bevidst holdt visuelt rolige ved siden af. */
+.process-diagram { margin: 0 0 24px; }
+.process-lead { font-size: 15px; font-weight: 600; margin: 0 0 14px; color: var(--text); }
+.process-frame {
+    position: relative; border: 1px solid var(--accent); border-radius: 2px;
+    padding: 26px 30px 22px; background: var(--surface);
+    display: flex; flex-direction: column; align-items: center;
 }
-.home-hero-caption { position: absolute; left: 32px; top: 28px; right: 32px; }
-.home-hero-caption p { font-size: 19px; font-weight: 700; margin: 0; color: var(--text); }
-.home-hero-panel {
-    position: absolute; left: 32px; right: 32px; bottom: 28px;
-    background: rgba(255,255,255,0.55); backdrop-filter: blur(6px);
-    border-radius: 14px; padding: 12px;
+.process-tick { position: absolute; width: 8px; height: 8px; border-color: var(--accent); }
+.process-tick-tl { top: -1px; left: -1px; border-top: 2px solid; border-left: 2px solid; }
+.process-tick-tr { top: -1px; right: -1px; border-top: 2px solid; border-right: 2px solid; }
+.process-tick-bl { bottom: -1px; left: -1px; border-bottom: 2px solid; border-left: 2px solid; }
+.process-tick-br { bottom: -1px; right: -1px; border-bottom: 2px solid; border-right: 2px solid; }
+
+.process-group-label { font-size: 11px; color: var(--text-muted); align-self: flex-start; margin: 0 0 9px; }
+.process-row { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.process-row-chain { margin-bottom: 2px; }
+.process-divider { width: 1px; height: 16px; background: var(--border); margin: 6px 0; }
+.process-arrow { color: var(--text-muted); font-size: 15px; }
+
+.process-node {
+    position: relative; display: block; text-decoration: none; color: var(--text);
+    background: var(--page-bg); border: 1px solid var(--border); border-radius: 4px;
+    padding: 10px 16px 8px; font-size: 13px; font-weight: 500; text-align: center;
 }
-.home-hero-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.home-hero-dept {
-    background: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 70%, black);
-    color: #fff; font-size: 13.5px; font-weight: 700;
-    display: flex; align-items: center; justify-content: center; text-align: center;
-    border-radius: 9px; padding: 10px 4px;
+.process-node-dashed { background: var(--surface); border-style: dashed; color: var(--text-muted); font-size: 12.5px; }
+.process-node-accent { background: var(--accent-bg); border: 1.5px solid var(--accent); color: var(--accent); font-weight: 600; }
+.process-node-link:hover { border-color: var(--accent); color: var(--accent); cursor: pointer; }
+.process-node-dashed.process-node-link:hover { background: var(--accent-bg); }
+.process-tag {
+    position: absolute; top: 3px; left: 7px; font-family: monospace; font-size: 8px;
+    color: var(--text-muted); letter-spacing: 0.02em;
 }
+.process-node-accent .process-tag { color: var(--accent); opacity: 0.75; }
+
+.process-bridge { width: 100%; display: flex; flex-direction: column; align-items: center; margin-top: 4px; }
+.process-bridge-line { width: 88%; border-top: 1px dashed var(--border); height: 0; margin-bottom: 10px; }
+.process-node-quality { padding: 8px 22px 7px; margin-top: 2px; }
+.process-quality-title { display: block; margin-top: 5px; }
+.process-quality-sub { display: block; font-family: monospace; font-size: 9px; color: var(--text-muted); font-weight: 400; margin-top: 2px; letter-spacing: 0.01em; }
+.process-node-quality:hover .process-quality-sub { color: var(--accent); }
+
 @media (max-width: 760px) {
-    .home-hero { height: 320px; }
-    .home-hero-caption p { font-size: 15px; }
-    .home-hero-grid { grid-template-columns: repeat(2, 1fr); }
-    .home-hero-dept { font-size: 12px; padding: 8px 4px; }
+    .process-frame { padding: 20px 16px 18px; }
+    .process-lead { font-size: 14px; }
 }
 
 .module-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
