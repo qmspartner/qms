@@ -293,15 +293,14 @@ render_header(t('nav.documents'));
     <?php if (!$outstanding): ?>
         <p class="muted" style="margin:0;"><?= h(t('home.outstanding.empty')) ?></p>
     <?php else: ?>
-        <div class="outstanding-grid">
+        <div class="outstanding-panel">
             <?php foreach ($outstanding as $m): ?>
-                <a href="<?= h($m['href']) ?>" class="outstanding-card">
-                    <span class="outstanding-icon attn-badge-<?= h($m['attn_severity']) ?>"><?= nav_icon($m['icon']) ?></span>
-                    <span class="outstanding-text">
+                <a href="<?= h($m['href']) ?>" class="outstanding-row">
+                    <span>
                         <span class="outstanding-title"><?= h($m['title']) ?></span>
                         <span class="outstanding-sub"><?= h($m['attn_label']) ?></span>
                     </span>
-                    <span class="attn-badge attn-badge-<?= h($m['attn_severity']) ?>"><?= (int) $m['attn_value'] ?></span>
+                    <span class="outstanding-value outstanding-value-<?= h($m['attn_severity']) ?>"><?= (int) $m['attn_value'] ?></span>
                 </a>
             <?php endforeach; ?>
         </div>
